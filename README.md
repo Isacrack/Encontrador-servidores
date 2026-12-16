@@ -1,8 +1,8 @@
 # mctracker — Encontrador de servidores y jugadores de Minecraft
 
-**Versión 0.2.0** · Python 3.11+ · SQLite · CLI + API/Web local
+**Versión 0.3.0** · Python 3.11+ · SQLite · CLI + API/Web local
 
-**Novedades en 0.2.0**: búsqueda de **varios jugadores a la vez** (`mctracker find A B`,
+**Novedades en 0.3.0**: búsqueda de **varios jugadores a la vez** (`mctracker find A B`,
 `mctracker find A,B`, `/api/players/search`) con estado "conectado ahora", duración total, visitas y
 aviso de servidores con la lista de jugadores oculta.
 
@@ -58,6 +58,10 @@ mctracker/
 │   ├── test_database.py
 │   ├── test_scanner.py
 │   └── test_cli.py
+├── scripts/
+│   └── sync_version.py      # sincroniza la versión: paquete ↔ pyproject.toml ↔ README
+├── .githooks/
+│   └── pre-commit           # hook opcional que ejecuta sync_version.py antes de cada commit
 ├── servers.txt              # ejemplo de lista de servidores
 ├── requirements.txt         # dependencias de ejecución
 ├── pyproject.toml           # empaquetado + entrypoint `mctracker`
@@ -97,7 +101,7 @@ Si prefieres no instalar el paquete, todos los comandos funcionan igual con
 Comprobar que todo está bien:
 
 ```bash
-mctracker --version                  # mctracker 0.2.0
+mctracker --version                  # mctracker 0.3.0
 mctracker --help
 ```
 
@@ -324,8 +328,30 @@ pytest -q
 Los tests levantan servidores SLP falsos en `127.0.0.1` (no necesitan internet) y cubren: parser de
 `servers.txt`, normalización, protocolo SLP (VarInt, JSON, timeouts, basura, lista oculta), base de
 datos (actualización sin duplicar, nuevas visitas, huecos, UUID/nombre, concurrencia), escáner
-(concurrencia, relectura de `servers.txt`, ciclos) y CLI/API (comandos `scan`, `find`, `servers`,
-`players`, `stats`, `check` y endpoints REST).
+(concurrencia, relectura de `servers.txt`, ciclos), CLI/API (comandos `scan`, `find`, `servers`,
+`players`, `stats`, `check` y endpoints REST) y la sincronización de la versión entre paquete,
+`pyproject.toml` y este README.
+
+### 6.1 Actualizar la versión (siempre sincronizada)
+
+La fuente de verdad es `__version__` en `mctracker/__init__.py`; el README (línea **Versión** y
+**Novedades en**) y `pyproject.toml` se actualizan con un solo comando:
+
+```bash
+python scripts/sync_version.py --bump patch    # 0.3.0 -> 0.3.1 (o minor / major)
+python scripts/sync_version.py --set 1.0.0     # fija una versión concreta
+python scripts/sync_version.py                 # solo sincroniza README y pyproject con el paquete
+python scripts/sync_version.py --check         # comprueba que todo coincide (sale con 1 si no)
+```
+
+Para que se aplique **automáticamente en cada commit**, activa el hook una vez por clon:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+(El test `tests/test_version.py` falla si el README y `pyproject.toml` no muestran la misma versión
+que el paquete, así que un despiste se detecta al pasar los tests.)
 
 ---
 

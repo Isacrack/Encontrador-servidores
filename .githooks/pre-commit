@@ -1,0 +1,10 @@
+#!/usr/bin/env sh
+# Hook de git: mantiene la versión del README y pyproject.toml sincronizada con
+# mctracker/__init__.py antes de cada commit.
+# Activar una vez (por clon):  git config core.hooksPath .githooks
+set -e
+python3 scripts/sync_version.py --quiet || {
+  echo "sync_version falló; corrige la versión antes de commitear" >&2
+  exit 1
+}
+git add pyproject.toml README.md mctracker/__init__.py 2>/dev/null || true
