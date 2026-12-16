@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mctracker · historial de jugadores</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --panel: #171a23;
+    --panel-2: #1f2430;
+    --border: #2a3040;
+    --text: #e6e9ef;
+    --muted: #8a93a6;
+    --accent: #4ade80;
+    --accent-2: #38bdf8;
+    --danger: #f87171;
+    --warn: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    padding: 22px 24px 12px; max-width: 1100px; margin: 0 auto;
+    display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
+  }
+  header h1 { margin: 0; font-size: 22px; letter-spacing: .3px; }
+  header h1 span { color: var(--accent); }
+  header .sub { color: var(--muted); font-size: 13px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 8px 24px 60px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
+  .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .stat .v { font-size: 22px; font-weight: 650; }
+  .stat .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .6px; }
+  form.search { display: flex; gap: 8px; margin: 6px 0 18px; flex-wrap: wrap; }
+  input[type=text] {
+    flex: 1 1 260px; background: var(--panel); color: var(--text); border: 1px solid var(--border);
+    border-radius: 9px; padding: 11px 14px; font-size: 15px; outline: none;
+  }
+  input[type=text]:focus { border-color: var(--accent-2); }
+  button {
+    background: var(--accent-2); color: #06111c; border: 0; border-radius: 9px;
+    padding: 11px 18px; font-weight: 650; font-size: 14px; cursor: pointer;
+  }
+  button.ghost { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); font-weight: 500; }
+  button:disabled { opacity: .55; cursor: wait; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tabs button { background: transparent; color: var(--muted); border: 1px solid transparent; padding: 7px 14px; border-radius: 8px; font-weight: 550; }
+  .tabs button.active { background: var(--panel); color: var(--text); border-color: var(--border); }
+  label.check { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; cursor: pointer; padding: 0 4px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; margin-bottom: 12px; }
+  .card h2 { margin: 0 0 4px; font-size: 18px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .uuid { color: var(--muted); font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .meta { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .5px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .badge.on { background: rgba(74,222,128,.15); color: var(--accent); }
+  .badge.off { background: rgba(248,113,113,.13); color: var(--danger); }
+  .badge.hidden { background: rgba(251,191,36,.13); color: var(--warn); }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; color: var(--accent-2); font-size: 13px; }
+  .empty { color: var(--muted); padding: 28px 8px; text-align: center; }
+  .error { color: var(--danger); }
+  .row-actions { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 10px; flex-wrap: wrap; }
+  .hide { display: none; }
+  a { color: var(--accent-2); }
+  footer { color: var(--muted); font-size: 12px; text-align: center; padding: 10px 0 30px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>mc<span>tracker</span></h1>
+  <span class="sub">Historial de jugadores en servidores Minecraft Java · datos locales</span>
+</header>
+<main>
+  <section class="stats" id="stats"></section>
+
+  <div class="tabs">
+    <button data-tab="search" class="active">Buscar jugador</button>
+    <button data-tab="servers">Servidores</button>
+    <button data-tab="players">Jugadores</button>
+  </div>
+
+  <!-- Buscar -->
+  <section id="tab-search">
+    <form class="search" id="search-form">
+      <input type="text" id="q" placeholder="Nombre de jugador o UUID (p. ej. Bobycraft)" autocomplete="off" autofocus>
+      <label class="check"><input type="checkbox" id="partial"> Coincidencia parcial</label>
+      <label class="check"><input type="checkbox" id="history"> Ver sesiones</label>
+      <button type="submit" id="search-btn">Buscar</button>
+    </form>
+    <div id="search-results"></div>
+  </section>
+
+  <!-- Servidores -->
+  <section id="tab-servers" class="hide">
+    <div class="row-actions">
+      <span class="muted small">Servidores registrados y su último estado conocido.</span>
+      <button class="ghost" id="refresh-servers">Actualizar</button>
+    </div>
+    <div id="servers-results"></div>
+  </section>
+
+  <!-- Jugadores -->
+  <section id="tab-players" class="hide">
+    <form class="search" id="players-form">
+      <input type="text" id="players-q" placeholder="Filtrar jugadores por nombre…" autocomplete="off">
+      <button type="submit">Filtrar</button>
+    </form>
+    <div id="players-results"></div>
+  </section>
+</main>
+<footer>mctracker · SQLite local · sin telemetría</footer>
+
+<script>
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// Las fechas se muestran en la hora local del navegador.
+function fmtDate(iso, seconds = false) {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const opts = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" };
+  if (seconds) opts.second = "2-digit";
+  return d.toLocaleString(undefined, opts);
+}
+function fmtDuration(sec) {
+  sec = Math.max(0, Math.round(sec || 0));
+  if (sec < 60) return `${sec} s`;
+  const m = Math.floor(sec / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60), mm = m % 60;
+  if (h < 24) return mm ? `${h} h ${mm} min` : `${h} h`;
+  const d = Math.floor(h / 24), hh = h % 24;
+  return hh ? `${d} d ${hh} h` : `${d} d`;
+}
+function fmtAgo(iso) {
+  if (!iso) return "—";
+  const delta = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (delta < 10) return "ahora mismo";
+  if (delta < 60) return `hace ${delta} s`;
+  if (delta < 3600) return `hace ${Math.floor(delta / 60)} min`;
+  if (delta < 86400) return `hace ${Math.floor(delta / 3600)} h`;
+  return `hace ${Math.floor(delta / 86400)} d`;
+}
+
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  let body = null;
+  try { body = await res.json(); } catch { /* respuesta sin JSON */ }
+  if (!res.ok) {
+    const detail = body && body.detail ? body.detail : `HTTP ${res.status}`;
+    throw new Error(detail);
+  }
+  return body;
+}
+
+/* ---------------- Estadísticas ---------------- */
+async function loadStats() {
+  const box = $("#stats");
+  try {
+    const s = await api("/api/stats");
+    box.innerHTML = `
+      <div class="stat"><div class="v">${s.servers_online}/${s.servers}</div><div class="k">Servidores online</div></div>
+      <div class="stat"><div class="v">${s.players}</div><div class="k">Jugadores únicos</div></div>
+      <div class="stat"><div class="v">${s.sightings}</div><div class="k">Avistamientos</div></div>
+      <div class="stat"><div class="v" title="${esc(s.last_scan_at_iso || "")}">${fmtAgo(s.last_scan_at_iso)}</div><div class="k">Último escaneo</div></div>`;
+  } catch (err) {
+    box.innerHTML = `<div class="stat"><div class="k">Error</div><div class="v small error">${esc(err.message)}</div></div>`;
+  }
+}
+
+/* ---------------- Búsqueda de jugador ---------------- */
+function renderPlayer(p, showHistory) {
+  const sightings = p.sightings || [];
+  const rows = sightings.map((s) => {
+    const sessions = s.sessions || [];
+    const total = sessions.reduce((acc, x) => acc + Math.max(0, x.last_seen - x.first_seen), 0);
+    const name = s.label ? `<strong>${esc(s.label)}</strong><div class="muted small">${esc(s.address)}</div>` : `<strong>${esc(s.address)}</strong>`;
+    const state = s.online_now ? `<span class="badge on">conectado ahora</span>` : `<span class="muted">—</span>`;
+    let sessionsHtml = "";
+    if (showHistory && sessions.length) {
+      sessionsHtml = `<details open><summary>${sessions.length} sesión(es)</summary>
+        <table><thead><tr><th>Desde</th><th>Hasta</th><th>Duración</th></tr></thead><tbody>
+        ${sessions.map((x) => `<tr><td>${fmtDate(x.first_seen_iso, true)}</td><td>${fmtDate(x.last_seen_iso, true)}</td><td>${fmtDuration(x.last_seen - x.first_seen)}</td></tr>`).join("")}
+        </tbody></table></details>`;
+    }
+    return `<tr>
+      <td>${name}</td>
+      <td>${fmtDate(s.first_seen_iso)}<div class="muted small">${fmtAgo(s.first_seen_iso)}</div></td>
+      <td>${fmtDate(s.last_seen_iso)}<div class="muted small">${fmtAgo(s.last_seen_iso)}</div></td>
+      <td>${fmtDuration(total)}</td>
+      <td style="text-align:right">${s.visits}</td>
+      <td>${state}</td>
+    </tr>${sessionsHtml ? `<tr><td colspan="6" style="padding-top:0">${sessionsHtml}</td></tr>` : ""}`;
+  }).join("");
+
+  return `<div class="card">
+    <h2>${esc(p.name)} ${p.servers_count ? "" : ""}</h2>
+    ${p.uuid ? `<div class="uuid">${esc(p.uuid)}</div>` : ""}
+    <div class="meta">Primera vez visto: <strong>${fmtDate(p.first_seen_iso)}</strong> (${fmtAgo(p.first_seen_iso)}) · Última vez: <strong>${fmtDate(p.last_seen_iso)}</strong> (${fmtAgo(p.last_seen_iso)}) · ${sightings.length} servidor(es)</div>
+    <table>
+      <thead><tr><th>Servidor</th><th>Primera vez</th><th>Última vez</th><th>Duración total</th><th style="text-align:right">Visitas</th><th>Estado</th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="6" class="muted">Sin avistamientos registrados.</td></tr>`}</tbody>
+    </table>
+  </div>`;
+}
+
+async function searchPlayer(ev) {
+  if (ev) ev.preventDefault();
+  const q = $("#q").value.trim();
+  const box = $("#search-results");
+  if (!q) { box.innerHTML = `<div class="empty">Escribe un nombre de jugador o un UUID.</div>`; return; }
+  const partial = $("#partial").checked;
+  const history = $("#history").checked;
+  const btn = $("#search-btn");
+  btn.disabled = true;
+  box.innerHTML = `<div class="empty">Buscando…</div>`;
+  try {
+    const data = await api(`/api/players/${encodeURIComponent(q)}?partial=${partial}&history=${history}`);
+    box.innerHTML = data.players.map((p) => renderPlayer(p, history)).join("");
+  } catch (err) {
+    if (/no encontrado/i.test(err.message)) {
+      box.innerHTML = `<div class="card"><div class="empty">No se ha encontrado a <strong>${esc(q)}</strong> en la base de datos.<br><span class="small">Prueba a marcar «Coincidencia parcial».</span></div></div>`;
+    } else {
+      box.innerHTML = `<div class="card error">Error: ${esc(err.message)}</div>`;
+    }
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ---------------- Servidores ---------------- */
+async function loadServers() {
+  const box = $("#servers-results");
+  box.innerHTML = `<div class="empty">Cargando…</div>`;
+  try {
+    const data = await api("/api/servers");
+    if (!data.servers.length) {
+      box.innerHTML = `<div class="card"><div class="empty">Aún no hay servidores registrados.<br><span class="small">Ejecuta <code>mctracker scan</code> para hacer el primer escaneo.</span></div></div>`;
+      return;
+    }
+    const rows = data.servers.map((s) => {
+      const name = s.label ? `<strong>${esc(s.label)}</strong><div class="muted small">${esc(s.address)}</div>` : `<strong>${esc(s.address)}</strong>`;
+      const state = s.online
+        ? `<span class="badge on">online</span>`
+        : `<span class="badge off">offline</span><div class="muted small">${esc(s.last_error || "")}</div>`;
+      const players = s.players_online == null ? "—" : `${s.players_online}/${s.players_max}` + (s.sample_hidden ? ` <span class="badge hidden" title="El servidor no muestra la lista de jugadores">lista oculta</span>` : "");
+      const motd = s.motd ? `<div class="muted small">${esc(s.motd)}</div>` : "";
+      return `<tr>
+        <td>${name}${motd}</td>
+        <td>${state}</td>
+        <td style="text-align:right">${players}</td>
+        <td class="muted">${esc(s.version || "—")}</td>
+        <td>${fmtDate(s.last_scan_at_iso)}<div class="muted small">${fmtAgo(s.last_scan_at_iso)}</div></td>
+        <td style="text-align:right">
+          <button class="ghost small" data-server="${esc(s.address)}">Ver jugadores</button>
+          <div class="muted small">${s.players_known} vistos</div>
+        </td>
+      </tr>
+      <tr class="hide" data-players-for="${esc(s.address)}"><td colspan="6"></td></tr>`;
+    }).join("");
+    box.innerHTML = `<div class="card"><table>
+      <thead><tr><th>Servidor</th><th>Estado</th><th style="text-align:right">Jugadores</th><th>Versión</th><th>Último escaneo</th><th></th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`;
+    box.querySelectorAll("button[data-server]").forEach((b) => {
+      b.addEventListener("click", () => toggleServerPlayers(b.dataset.server, b));
+    });
+  } catch (err) {
+    box.innerHTML = `<div class="card error">Error: ${esc(err.message)}</div>`;
+  }
+}
+
+async function toggleServerPlayers(address, btn) {
+  const row = document.querySelector(`tr[data-players-for="${CSS.escape(address)}"]`);
+  if (!row) return;
+  if (!row.classList.contains("hide")) { row.classList.add("hide"); btn.textContent = "Ver jugadores"; return; }
+  row.classList.remove("hide");
+  btn.textContent = "Ocultar";
+  const cell = row.querySelector("td");
+  cell.innerHTML = `<div class="muted small">Cargando…</div>`;
+  try {
+    const data = await api(`/api/servers/${encodeURIComponent(address)}/players`);
+    const rows = data.players.map((p) => `<tr>
+      <td><a href="#" data-player="${esc(p.name)}">${esc(p.name)}</a></td>
+      <td class="muted small">${esc(p.uuid || "—")}</td>
+      <td>${fmtDate(p.first_seen_iso)}</td>
+      <td>${fmtDate(p.last_seen_iso)}<div class="muted small">${fmtAgo(p.last_seen_iso)}</div></td>
+      <td style="text-align:right">${p.visits}</td>
+      <td>${p.online_now ? `<span class="badge on">conectado</span>` : `<span class="muted">—</span>`}</td>
+    </tr>`).join("");
+    cell.innerHTML = `<table>
+      <thead><tr><th>Jugador</th><th>UUID</th><th>Primera vez</th><th>Última vez</th><th style="text-align:right">Visitas</th><th>Estado</th></tr></thead>
+      <tbody>${rows}</tbody></table>`;
+    cell.querySelectorAll("a[data-player]").forEach((a) => {
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        switchTab("search");
+        $("#q").value = a.dataset.player;
+        $("#partial").checked = false;
+        searchPlayer();
+      });
+    });
+  } catch (err) {
+    cell.innerHTML = `<div class="error small">Error: ${esc(err.message)}</div>`;
+  }
+}
+
+/* ---------------- Lista de jugadores ---------------- */
+async function loadPlayers(ev) {
+  if (ev) ev.preventDefault();
+  const q = $("#players-q").value.trim();
+  const box = $("#players-results");
+  box.innerHTML = `<div class="empty">Cargando…</div>`;
+  try {
+    const url = q ? `/api/players?search=${encodeURIComponent(q)}&limit=200` : "/api/players?limit=200";
+    const data = await api(url);
+    if (!data.players.length) {
+      box.innerHTML = `<div class="card"><div class="empty">No hay jugadores${q ? " que coincidan con el filtro" : " registrados todavía"}.</div></div>`;
+      return;
+    }
+    const rows = data.players.map((p) => `<tr>
+      <td><a href="#" data-player="${esc(p.name)}">${esc(p.name)}</a></td>
+      <td class="muted small">${esc(p.uuid || "—")}</td>
+      <td style="text-align:right">${p.servers}</td>
+      <td style="text-align:right">${p.visits}</td>
+      <td>${fmtDate(p.last_seen_iso)}<div class="muted small">${fmtAgo(p.last_seen_iso)}</div></td>
+    </tr>`).join("");
+    box.innerHTML = `<div class="card"><table>
+      <thead><tr><th>Nombre</th><th>UUID</th><th style="text-align:right">Servidores</th><th style="text-align:right">Visitas</th><th>Visto por última vez</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>`;
+    box.querySelectorAll("a[data-player]").forEach((a) => {
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        switchTab("search");
+        $("#q").value = a.dataset.player;
+        searchPlayer();
+      });
+    });
+  } catch (err) {
+    box.innerHTML = `<div class="card error">Error: ${esc(err.message)}</div>`;
+  }
+}
+
+/* ---------------- Pestañas ---------------- */
+const tabs = { search: "tab-search", servers: "tab-servers", players: "tab-players" };
+function switchTab(name) {
+  document.querySelectorAll(".tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  Object.entries(tabs).forEach(([key, id]) => $(`#${id}`).classList.toggle("hide", key !== name));
+  if (name === "servers") loadServers();
+  if (name === "players") loadPlayers();
+  if (name === "search") loadStats();
+}
+document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
+$("#search-form").addEventListener("submit", searchPlayer);
+$("#players-form").addEventListener("submit", loadPlayers);
+$("#partial").addEventListener("change", () => { if ($("#q").value.trim()) searchPlayer(); });
+$("#history").addEventListener("change", () => { if ($("#q").value.trim()) searchPlayer(); });
+$("#refresh-servers").addEventListener("click", () => { loadServers(); loadStats(); });
+
+loadStats();
+</script>
+</body>
+</html>

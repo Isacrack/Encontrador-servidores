@@ -1,1 +1,306 @@
-# Encontrador-servidores
+# mctracker — Encontrador de servidores y jugadores de Minecraft
+
+Herramienta local en **Python** que monitoriza una lista de servidores de **Minecraft Java Edition**
+usando el protocolo **Server List Ping (SLP)**, guarda en **SQLite** qué jugadores están conectados
+en cada momento y permite **buscar el historial de cualquier jugador** (por ejemplo `Bobycraft`)
+desde la terminal o desde una pequeña web local.
+
+- Ingesta de servidores desde `servers.txt` (puertos personalizados, etiquetas, comentarios, IPv6, SRV).
+- Consulta **asíncrona en paralelo** con límite de concurrencia y timeout configurable.
+- Extrae estado online/offline, `players.online/max`, `players.sample` (nombre + UUID), versión, MOTD y latencia.
+- SQLite con tres tablas: `servers`, `players` y `sightings` (una fila por visita; si el jugador sigue
+  en el servidor en el siguiente escaneo se actualiza `last_seen`, sin duplicar filas).
+- CLI (`mctracker`) + API/Web local (FastAPI) para buscar jugadores y ver servidores.
+- Gestión de errores: timeouts, DNS inexistente, conexiones rechazadas, servidores que ocultan la
+  lista de jugadores (`sample` vacío o ausente), respuestas basura…
+
+> **Nota honesta sobre `players.sample`**: los servidores grandes (Hypixel, CubeCraft…) suelen
+> ocultar o falsear la lista de jugadores por privacidad/anti-bot. La herramienta registra
+> `players_online` siempre, pero solo guarda nombres cuando el servidor los publica de verdad
+> (servidores vanilla, comunidades pequeñas, servidores con plugins que dejan la muestra visible…).
+> En `servers.txt` hay ejemplos; lo suyo es poner tus servidores habituales.
+
+---
+
+## 1. Estructura del proyecto
+
+```
+Encontrador-servidores/
+├── mctracker/
+│   ├── __init__.py          # versión del paquete
+│   ├── __main__.py          # python -m mctracker
+│   ├── cli.py               # CLI (Typer + Rich): scan, find, servers, players, stats, check, serve…
+│   ├── config.py            # Settings (CLI > variables MCTRACKER_* > valores por defecto)
+│   ├── models.py            # dataclasses compartidas (ServerTarget, StatusSnapshot, ScanResult…)
+│   ├── servers_file.py      # parser de servers.txt (puertos, etiquetas, IPv6, errores por línea)
+│   ├── normalize.py         # limpieza de nombres/UUID y filtrado de "muestras" publicitarias
+│   ├── slp_raw.py           # cliente SLP propio (asyncio) + parser del JSON de estado
+│   ├── checker.py           # consulta asíncrona: DNS/SRV, mcstatus + fallback, clasificación de errores
+│   ├── database.py          # SQLite (aiosqlite): esquema, registro de escaneos, búsquedas
+│   ├── scanner.py           # ciclo de escaneo, modo vigilancia (--watch) y resumen
+│   ├── formatting.py        # fechas/duraciones legibles
+│   └── web/
+│       ├── __init__.py
+│       ├── app.py           # API REST + sirve la web (FastAPI)
+│       └── static/
+│           └── index.html   # interfaz web local (HTML+JS sin dependencias)
+├── tests/                   # suite de pytest (servidores SLP falsos locales, sin red)
+│   ├── slp_fakes.py
+│   ├── test_servers_file.py
+│   ├── test_normalize.py
+│   ├── test_slp_protocol.py
+│   ├── test_database.py
+│   ├── test_scanner.py
+│   └── test_cli.py
+├── servers.txt              # ejemplo de lista de servidores
+├── requirements.txt         # dependencias de ejecución
+├── pyproject.toml           # empaquetado + entrypoint `mctracker`
+├── .gitignore               # ignora data/, .venv/, *.db…
+└── README.md
+```
+
+La base de datos se crea en `data/mctracker.db` (ignorada por git).
+
+---
+
+## 2. Instalación paso a paso
+
+Requisitos: **Python 3.11 o superior** (mcstatus 15 y typer lo exigen) y conexión a internet
+para instalar dependencias. En Linux/macOS:
+
+```bash
+# 1) Clonar (si no lo tienes ya) y entrar en la carpeta
+cd Encontrador-servidores
+
+# 2) Crear y activar un entorno virtual
+python3 -m venv .venv
+source .venv/bin/activate            # Windows PowerShell: .venv\Scripts\Activate.ps1
+
+# 3) Instalar dependencias
+pip install -r requirements.txt
+pip install -e .                     # registra el comando `mctracker`
+
+# 4) (Opcional) preparar la carpeta data/ y un servers.txt de ejemplo
+mctracker init
+```
+
+Si prefieres no instalar el paquete, todos los comandos funcionan igual con
+`python -m mctracker ...` (desde la raíz del proyecto).
+
+Comprobar que todo está bien:
+
+```bash
+mctracker --version                  # mctracker 0.1.0
+mctracker --help
+```
+
+> En Windows, si `python3` no existe usa `python` / `py -3.11` para crear el entorno.
+
+---
+
+## 3. Uso: escanear y buscar
+
+### 3.1 Configurar `servers.txt`
+
+Un servidor por línea. Formatos admitidos:
+
+```text
+mc.hypixel.net                      # dominio, puerto 25565 (usa registro SRV si existe)
+play.ejemplo.net:25570              # puerto personalizado
+Mi Servidor | 10.0.0.20:25570       # etiqueta | dirección   (o "dirección | etiqueta")
+[::1]:25565                         # IPv6 con puerto
+play.pika-network.net # comentario  # comentario al final
+# las líneas que empiezan por # se ignoran
+```
+
+Las líneas inválidas no abortan el escaneo: se avisa por stderr con su número de línea.
+
+### 3.2 Escanear
+
+```bash
+# Un único escaneo
+mctracker scan
+
+# Modo vigilancia: repite cada 2 minutos (120 s) hasta Ctrl+C
+mctracker scan --watch
+mctracker scan --watch --interval 120
+mctracker scan --watch --interval 120 --cycles 10     # 10 ciclos y termina
+
+# Opciones útiles (van antes o después del subcomando)
+mctracker --db data/mctracker.db --servers servers.txt --timeout 5 --concurrency 5 scan
+mctracker scan --once --json                          # salida JSON (para scripts)
+mctracker scan --once --quiet                         # solo la línea de resumen
+```
+
+`servers.txt` se relee en cada ciclo: puedes añadir o quitar servidores sin reiniciar el proceso.
+
+### 3.3 Buscar un jugador
+
+```bash
+mctracker find Bobycraft              # nombre exacto (sin distinguir mayúsculas) o UUID
+mctracker find Bobycraft --history    # añade el desglose de cada visita (sesiones)
+mctracker find bob --partial          # coincidencias parciales del nombre
+mctracker find Bobycraft --json       # salida JSON
+mctracker find 069a79f4-44e9-4726-a5be-fca90e38aaf5   # búsqueda por UUID
+```
+
+Salida típica:
+
+```
+╭─ Jugador ──────────────────────────────────────────────────────────────╮
+│ Bobycraft  uuid: 069a79f4-44e9-4726-a5be-fca90e38aaf5                  │
+╰────────────────────────────────────────────────────────────────────────╯
+Primera vez visto: 2026-12-16 20:41 (hace 2 h) · Última vez: 2026-12-16 20:42 (hace 2 h)
+Servidores donde ha sido visto
+ Servidor         Primera vez       Última vez        Duración total  Visitas  Estado
+ Fake B           2026-12-16 20:41  2026-12-16 20:42  3 s                   1  conectado ahora
+ 127.0.0.1:39631                    ahora mismo
+ Fake A           2026-12-16 20:41  2026-12-16 20:42  3 s                   1  —
+ 127.0.0.1:44201                    ahora mismo
+```
+
+### 3.4 Otros comandos
+
+```bash
+mctracker servers                     # servidores registrados y su último estado
+mctracker players --search bob        # jugadores conocidos (filtro parcial opcional)
+mctracker server 127.0.0.1:44201      # jugadores vistos en un servidor concreto
+mctracker stats                       # resumen: servidores, jugadores, avistamientos
+mctracker check play.ejemplo.net      # consulta puntual de un servidor (sin tocar servers.txt)
+mctracker check play.ejemplo.net --save   # …y lo guarda en la BD
+```
+
+Todos aceptan `--json`. Las fechas salen en hora local; usa `--utc` para UTC.
+
+### 3.5 Web / API local
+
+```bash
+# Solo consulta (la BD debe tener datos de algún `scan`)
+mctracker serve --port 8000
+# …y además escanea en segundo plano cada --interval segundos
+mctracker serve --port 8000 --scan --interval 120
+```
+
+Abre <http://127.0.0.1:8000>: tiene buscador de jugador (con coincidencia parcial y sesiones),
+lista de servidores con su estado y lista de jugadores. La API REST está en `/docs` (Swagger).
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| GET | `/api/players/{nombre}?partial=&history=` | Historial de un jugador (nombre o UUID) |
+| GET | `/api/players?search=&limit=&offset=` | Lista de jugadores conocidos |
+| GET | `/api/servers` | Servidores y último estado |
+| GET | `/api/servers/{address}/players` | Jugadores vistos en un servidor |
+| GET | `/api/stats` | Resumen global |
+| POST | `/api/scan` | Lanza un ciclo de escaneo bajo demanda |
+| GET | `/api/health` | Estado del servicio |
+
+> Para exponerlo fuera de tu máquina usa `--host 0.0.0.0` con cuidado (no hay autenticación).
+
+---
+
+## 4. Base de datos
+
+SQLite en `data/mctracker.db` (WAL). Fechas como enteros Unix (segundos, UTC).
+
+```sql
+-- Servidores (uno por dirección única)
+CREATE TABLE servers (
+    id INTEGER PRIMARY KEY, address TEXT UNIQUE, host TEXT, port INTEGER, label TEXT,
+    first_seen_at INTEGER, last_scan_at INTEGER, last_online INTEGER, last_error TEXT,
+    players_online INTEGER, players_max INTEGER, version TEXT, motd TEXT, latency_ms REAL,
+    last_sample_at INTEGER, sample_hidden INTEGER
+);
+
+-- Jugadores (identidad por UUID; si el servidor no lo da, por nombre en minúsculas)
+CREATE TABLE players (
+    id INTEGER PRIMARY KEY, name TEXT, name_key TEXT UNIQUE, uuid TEXT,
+    first_seen INTEGER, last_seen INTEGER
+);
+
+-- Avistamientos: una fila por visita (player_id, server_id, first_seen, last_seen)
+CREATE TABLE sightings (
+    id INTEGER PRIMARY KEY,
+    player_id INTEGER REFERENCES players(id),
+    server_id INTEGER REFERENCES servers(id),
+    first_seen INTEGER, last_seen INTEGER
+);
+```
+
+Reglas de actualización:
+
+- Si un jugador aparece en escaneos consecutivos del mismo servidor, se **actualiza `last_seen`**
+  de la misma fila de `sightings` (no se duplica).
+- Si desaparece y vuelve más tarde (o entre medias hubo un escaneo fallido, una lista oculta, o un
+  hueco de más de 1 h / 5 intervalos), se **abre una fila nueva** = nueva visita. Así el historial
+  distingue visitas y `mctracker find --history` muestra cada sesión con su duración.
+- Los servidores que ocultan la lista (`sample` ausente/vacío con `players.online > 0`) se marcan
+  con `sample_hidden = 1` y **no tocan** los avistamientos; sí actualizan `players_online/max`.
+- Un `sample` con nombres con códigos de color `§`, UUID nulo/inválido o entradas raras se filtra
+  (es publicidad que algunos servidores meten en la lista).
+
+Consultar a mano:
+
+```bash
+sqlite3 data/mctracker.db "SELECT name, uuid FROM players ORDER BY last_seen DESC LIMIT 10;"
+sqlite3 data/mctracker.db "SELECT p.name, s.address, s.first_seen, s.last_seen FROM sightings s JOIN players p ON p.id=s.player_id JOIN servers s ON s.id=s.server_id;"
+```
+
+---
+
+## 5. Configuración y límites
+
+Opciones globales (o variables de entorno):
+
+| Opción CLI | Variable | Defecto | Uso |
+|---|---|---|---|
+| `--db PATH` | `MCTRACKER_DB` | `data/mctracker.db` | Base de datos SQLite |
+| `--servers PATH` | `MCTRACKER_SERVERS` | `servers.txt` | Lista de servidores |
+| `--timeout SEG` | `MCTRACKER_TIMEOUT` | `5` | Presupuesto total por consulta (DNS + conexión + respuesta) |
+| `--concurrency N` | `MCTRACKER_CONCURRENCY` | `5` | Máximo de consultas simultáneas (bájalo si tu red es doméstica) |
+| `--interval SEG` | `MCTRACKER_INTERVAL` | `120` | Periodicidad de `scan --watch` / `serve --scan` |
+| `--utc` | — | hora local | Mostrar fechas en UTC |
+| — | `MCTRACKER_SRV` | `1` | `0` desactiva la consulta de registros SRV (`_minecraft._tcp`) |
+
+Detalles de robustez:
+
+- **Concurrencia**: semáforo `asyncio` con `--concurrency` workers; nunca se abren más conexiones que ese límite.
+- **Timeout**: un único `deadline` por servidor; la resolución DNS también va con `dnspython` asíncrono y
+  acotada (un dominio inexistente falla como `dns` en décimas de segundo, sin colgarse en `getaddrinfo`).
+- **SRV**: si el host no lleva puerto explícito y existe `_minecraft._tcp.<host>`, se conecta al destino
+  del SRV enviando el nombre original en el handshake (como el cliente de Minecraft).
+- **Dos clientes**: `mcstatus` (principal) y un cliente SLP propio en `slp_raw.py` como alternativa si
+  `mcstatus` no entiende una respuesta rara o hay redirección SRV/DNS; si el `sample` viene con basura,
+  se sanea en `normalize.py`.
+- **Errores clasificados**: `timeout`, `refused`, `reset`, `closed` (cerró sin responder al SLP),
+  `dns`, `protocol` (respuesta inválida), `unknown`. Un fallo nunca detiene el escaneo ni la web.
+- **Búsquedas**: sin distinguir mayúsculas, por nombre exacto, parcial (`--partial`) o UUID; los
+  comodines `%`/`_` se escapan. El "conectado ahora" caduca a los 30 min sin escaneo.
+
+---
+
+## 6. Tests
+
+```bash
+pip install pytest pytest-asyncio httpx
+pytest -q
+```
+
+Los tests levantan servidores SLP falsos en `127.0.0.1` (no necesitan internet) y cubren: parser de
+`servers.txt`, normalización, protocolo SLP (VarInt, JSON, timeouts, basura, lista oculta), base de
+datos (actualización sin duplicar, nuevas visitas, huecos, UUID/nombre, concurrencia), escáner
+(concurrencia, relectura de `servers.txt`, ciclos) y CLI/API (comandos `scan`, `find`, `servers`,
+`players`, `stats`, `check` y endpoints REST).
+
+---
+
+## 7. Problemas frecuentes
+
+- **`mcstatus` no está instalado / quiero ejecutar sin él**: la herramienta usa su cliente SLP propio
+  igualmente, pero instala `requirements.txt` para tener SRV/DNS y el camino principal.
+- **Un servidor sale "sin respuesta SLP"**: aceptó el TCP pero cerró sin contestar (firewall o
+  anti-bot delante). No es un fallo tuyo; ese servidor no permite SLP desde tu red.
+- **No aparecen jugadores de Hypixel/CubeCraft**: ocultan `players.sample`; verás `players_online`
+  y el aviso "lista oculta", pero no nombres.
+- **"No existe la base de datos"**: ejecuta antes `mctracker scan` (o `mctracker init`).
+- **Windows**: si `python3` no existe usa `py -3.11`; el resto de comandos es igual.
+- **Quiero empezar de cero**: borra `data/mctracker.db*` (y vuelve a escanear).
