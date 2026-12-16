@@ -18,6 +18,7 @@ from typing import Any, AsyncIterator, Optional
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse, JSONResponse
 
+from .. import __version__
 from ..config import Settings
 from ..database import DEFAULT_STALE_AFTER, Database, DatabaseError
 from ..formatting import fmt_iso, fmt_ts
@@ -134,7 +135,7 @@ async def _run_scanner(settings: Settings) -> int:
 app = FastAPI(
     title="mctracker",
     description="Historial de jugadores vistos en servidores de Minecraft Java Edition.",
-    version="0.1.0",
+    version=__version__,
     lifespan=lifespan,
 )
 
@@ -148,7 +149,7 @@ async def index() -> FileResponse:
 
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
-    return {"status": "ok", "time": fmt_iso(int(time.time()))}
+    return {"status": "ok", "version": __version__, "time": fmt_iso(int(time.time()))}
 
 
 @app.get("/api/stats")

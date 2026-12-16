@@ -1,5 +1,11 @@
 # mctracker — Encontrador de servidores y jugadores de Minecraft
 
+**Versión 0.2.0** · Python 3.11+ · SQLite · CLI + API/Web local
+
+**Novedades en 0.2.0**: búsqueda de **varios jugadores a la vez** (`mctracker find A B`,
+`mctracker find A,B`, `/api/players/search`) con estado "conectado ahora", duración total, visitas y
+aviso de servidores con la lista de jugadores oculta.
+
 Herramienta local en **Python** que monitoriza una lista de servidores de **Minecraft Java Edition**
 usando el protocolo **Server List Ping (SLP)**, guarda en **SQLite** qué jugadores están conectados
 en cada momento y permite **buscar el historial de cualquier jugador** (por ejemplo `Bobycraft`)
@@ -90,7 +96,7 @@ Si prefieres no instalar el paquete, todos los comandos funcionan igual con
 Comprobar que todo está bien:
 
 ```bash
-mctracker --version                  # mctracker 0.1.0
+mctracker --version                  # mctracker 0.2.0
 mctracker --help
 ```
 
