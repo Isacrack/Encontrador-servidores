@@ -1,0 +1,12 @@
+# Dependencias de ejecución (Python >= 3.11)
+mcstatus>=11.1,<16      # Server List Ping (SLP) de Minecraft Java Edition + dnspython
+aiosqlite>=0.20         # SQLite asíncrono
+typer>=0.12             # interfaz de línea de comandos
+rich>=13.8              # tablas y salida bonita en la CLI
+fastapi>=0.110          # API/web local
+uvicorn>=0.29           # servidor ASGI para la web/API
+
+# Dependencias de desarrollo / tests (opcionales)
+# pytest>=8
+# pytest-asyncio>=0.23
+# httpx>=0.27

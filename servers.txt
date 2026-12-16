@@ -1,0 +1,19 @@
+# Lista de servidores de Minecraft Java Edition a monitorizar.
+#
+# Formato:
+#   host                      -> usa el puerto 25565 (y registro SRV si existe)
+#   host:puerto               -> puerto personalizado
+#   etiqueta | host:puerto    -> etiqueta visible en la CLI y la web
+#   host # comentario         -> comentario al final de la línea
+#
+# Servidores públicos de ejemplo (algunos ocultan players.sample o tienen
+# anti-bot; sirven para probar la herramienta):
+mc.hypixel.net
+play.cubecraft.net
+pvp.legends.gg | Legends PvP
+play.pika-network.net
+
+# Prueba con un servidor propio o de la LAN:
+# 192.168.1.50:25565
+# mi-servidor.local | 10.0.0.20:25570
+# [::1]:25565
