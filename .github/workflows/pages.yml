@@ -30,18 +30,35 @@ jobs:
       - name: Comprobar que la web está al día
         run: python3 scripts/check_docs.py
 
+      - name: Comprobar si GitHub Pages está activado
+        id: pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          enabled=$(gh api "repos/${GITHUB_REPOSITORY}" --jq .has_pages)
+          echo "enabled=${enabled}" >> "$GITHUB_OUTPUT"
+          if [ "$enabled" != "true" ]; then
+            echo "::warning title=GitHub Pages no está activado todavía::Entra una sola vez en Settings → Pages → Source: GitHub Actions y vuelve a lanzar este workflow (Actions → «Publicar web en GitHub Pages» → Run workflow). La web se publicará en https://isacrack.github.io/mctracker/"
+            {
+              echo "### ⚠️ GitHub Pages aún no está activado"
+              echo ""
+              echo "Entra una sola vez en **Settings → Pages → Source: GitHub Actions** y vuelve a lanzar este workflow."
+              echo ""
+              echo "La web se publicará en https://isacrack.github.io/mctracker/"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Configurar Pages
+        if: steps.pages.outputs.enabled == 'true'
         uses: actions/configure-pages@v5
-        with:
-          # Si GitHub Pages todavía no está activado, lo activa en modo
-          # «GitHub Actions» automáticamente (evita hacerlo a mano en Settings).
-          enablement: true
 
       - name: Subir el sitio estático (docs/)
+        if: steps.pages.outputs.enabled == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: docs
 
       - name: Desplegar en GitHub Pages
         id: deployment
+        if: steps.pages.outputs.enabled == 'true'
         uses: actions/deploy-pages@v4
