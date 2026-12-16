@@ -307,3 +307,108 @@ async def test_escaneos_concurrentes_no_duplican(tmp_path: Path):
         assert rows[0]["n"] >= 1
     finally:
         await db.close()
+
+
+# --------------------------------------------------------------------------- #
+# Búsqueda múltiple
+# --------------------------------------------------------------------------- #
+async def test_find_players_varios_terminos_y_no_encontrados(db: Database):
+    await db.record_scan(
+        result_online("uno.ejemplo.net", 25565, RECENT, [("Bobycraft", BOBY_UUID), ("Steve", STEVE_UUID)])
+    )
+    await db.record_scan(result_online("dos.ejemplo.net", 25570, RECENT + 60, [("Bobycraft", BOBY_UUID)]))
+
+    entries = await db.find_players(["Bobycraft", "Nadie", "steve"])
+    assert [e.query for e in entries] == ["Bobycraft", "Nadie", "steve"]
+    assert [e.found for e in entries] == [True, False, True]
+
+    boby = entries[0].players[0]
+    assert boby.name == "Bobycraft" and boby.uuid == BOBY_UUID
+    assert {s.address for s in boby.sightings} == {"uno.ejemplo.net:25565", "dos.ejemplo.net:25570"}
+    assert boby.online_now is True  # está en el último muestreo de ambos servidores
+    assert {s.address for s in boby.online_sightings} == {"uno.ejemplo.net:25565", "dos.ejemplo.net:25570"}
+    assert boby.visits == 2
+
+    steve = entries[2].players[0]
+    assert steve.name == "Steve" and len(steve.sightings) == 1
+    assert steve.online_now is True
+
+
+async def test_find_players_parcial_puede_devolver_varios_por_termino(db: Database):
+    await db.record_scan(
+        result_online(
+            "mc.ejemplo.net",
+            25565,
+            RECENT,
+            [("Bobycraft", BOBY_UUID), ("Bobytwo", "11111111-2222-3333-4444-555555555555")],
+        )
+    )
+    entries = await db.find_players(["bob"], partial=True)
+    assert len(entries) == 1
+    assert {p.name for p in entries[0].players} == {"Bobycraft", "Bobytwo"}
+    assert entries[0].online_now is True
+
+
+async def test_find_players_no_duplica_jugador_entre_terminos(db: Database):
+    await db.record_scan(result_online("mc.ejemplo.net", 25565, RECENT, [("Bobycraft", BOBY_UUID)]))
+    entries = await db.find_players(["Bobycraft", "bob"], partial=False)
+    found = [p for e in entries for p in e.players]
+    assert [p.name for p in found] == ["Bobycraft"]
+
+    # Un término por UUID y otro por nombre que apuntan al mismo jugador
+    entries = await db.find_players([BOBY_UUID, "Bobycraft"])
+    assert [len(e.players) for e in entries] == [1, 0]
+    assert entries[0].players[0].name == "Bobycraft"
+
+
+async def test_find_players_uuid_y_terminos_repetidos(db: Database):
+    await db.record_scan(result_online("mc.ejemplo.net", 25565, RECENT, [("Bobycraft", BOBY_UUID)]))
+    # Término repetido (sin distinguir mayúsculas): se ignora
+    entries = await db.find_players(["Bobycraft", "bobycraft", "BOBYCRAFT"])
+    assert [e.query for e in entries] == ["Bobycraft"]
+    assert entries[0].players[0].online_now is True
+
+    # UUID y nombre apuntan al mismo jugador: no se duplica en los resultados
+    entries = await db.find_players([BOBY_UUID, "Bobycraft"])
+    assert [e.query for e in entries] == [BOBY_UUID, "Bobycraft"]
+    assert entries[0].players[0].uuid == BOBY_UUID
+    assert entries[1].players == []  # ya devuelto con el primer término
+
+
+async def test_find_players_online_now_falso_si_escaneo_viejo(db: Database):
+    await db.record_scan(result_online("mc.ejemplo.net", 25565, NOW, [("Bobycraft", BOBY_UUID)]))
+    entries = await db.find_players(["Bobycraft"])
+    player = entries[0].players[0]
+    assert player.online_now is False
+    assert player.online_sightings == []
+    assert player.to_dict()["online_servers"] == []
+    assert player.to_dict()["servers_count"] == 1
+
+
+async def test_find_players_sin_terminos(db: Database):
+    assert await db.find_players([]) == []
+    assert await db.find_players(["", "  "]) == []
+
+
+async def test_hidden_sample_servers(db: Database):
+    await db.record_scan(result_online("visible.ejemplo.net", 25565, RECENT, [("Bobycraft", BOBY_UUID)]))
+    await db.record_scan(
+        result_online("oculto.ejemplo.net", 25565, RECENT, [], online_count=50, sample_visible=False, label="Oculto")
+    )
+    hidden = await db.hidden_sample_servers()
+    assert [h["address"] for h in hidden] == ["oculto.ejemplo.net:25565"]
+    assert hidden[0]["label"] == "Oculto"
+    assert hidden[0]["players_online"] == 50
+
+
+async def test_to_dict_incluye_duracion_y_estado(db: Database):
+    await db.record_scan(result_online("mc.ejemplo.net", 25565, RECENT, [("Bobycraft", BOBY_UUID)]))
+    await db.record_scan(result_online("mc.ejemplo.net", 25565, RECENT + 60, [("Bobycraft", BOBY_UUID)]))
+    player = (await db.find_player("Bobycraft"))[0]
+    d = player.to_dict()
+    assert d["total_seconds"] == 60
+    assert d["visits"] == 1
+    assert d["online_now"] is True
+    assert d["online_servers"] == ["mc.ejemplo.net:25565"]
+    assert d["servers_count"] == 1
+    assert d["sightings"][0]["total_seconds"] == 60

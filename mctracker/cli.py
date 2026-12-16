@@ -20,8 +20,9 @@ from .checker import check_server
 from .config import Settings, resolve_settings
 from .database import Database, DatabaseError
 from .formatting import fmt_ago, fmt_duration, fmt_iso, fmt_seconds, fmt_ts
-from .models import PlayerResult, ScanResult, ServerRow
+from .models import PlayerResult, PlayerSearchEntry, ScanResult, ServerRow
 from .scanner import CycleSummary, scan_forever
+from .normalize import split_player_queries
 from .servers_file import ServersFileError, parse_server_line
 
 console = Console()
@@ -366,7 +367,9 @@ def _scan_result_dict(result: ScanResult) -> dict:
 @app.command()
 def find(
     ctx: typer.Context,
-    name: str = typer.Argument(..., help="Nombre de jugador (p. ej. Bobycraft) o UUID."),
+    names: list[str] = typer.Argument(
+        ..., metavar="JUGADOR...", help="Uno o varios nombres/UUIDs (separados por espacios o por comas)."
+    ),
     partial: bool = typer.Option(
         False, "--partial", "-p", help="Busca coincidencias parciales del nombre."
     ),
@@ -375,48 +378,114 @@ def find(
         False, "--history", "-H", help="Muestra también cada visita individual (sesiones)."
     ),
 ) -> None:
-    """Busca un jugador y muestra todos los servidores donde ha sido visto."""
+    """Busca uno o varios jugadores y muestra los servidores donde están o han estado.
+
+    Ejemplos:
+
+      mctracker find Bobycraft
+      mctracker find Bobycraft OtroJugador
+      mctracker find Bobycraft,OtroJugador --partial --history
+    """
     state = _state(ctx)
     settings = state.settings
 
-    async def run() -> list[PlayerResult]:
+    queries = split_player_queries(names)
+    if not queries:
+        err_console.print("[red]Indica al menos un nombre de jugador o UUID.[/red]")
+        raise typer.Exit(code=2)
+
+    async def run() -> tuple[list[PlayerSearchEntry], list[dict]]:
         if not Path(settings.db_path).exists():
             raise DatabaseError(
                 f"no existe la base de datos {settings.db_path}. Ejecuta antes: mctracker scan"
             )
         async with Database(settings.db_path, gap_limit=settings.gap_limit) as db:
-            return await db.find_player(name, partial=partial)
+            entries = await db.find_players(queries, partial=partial)
+            hidden = await db.hidden_sample_servers()
+            return entries, hidden
 
     try:
-        results = asyncio.run(run())
+        entries, hidden_servers = asyncio.run(run())
     except Exception as exc:  # noqa: BLE001
         _handle_db_error(exc)
         return  # pragma: no cover
 
     if json_output:
-        typer.echo(jsonlib.dumps([r.to_dict() for r in results], ensure_ascii=False, indent=2))
-        raise typer.Exit(code=0 if results else 1)
+        # Compatibilidad: con un único término se mantiene la lista plana de
+        # jugadores (formato original). Con varios, se devuelve una entrada por
+        # término (incluidos los no encontrados).
+        if len(entries) == 1:
+            payload: list[dict] = [p.to_dict() for p in entries[0].players]
+            found_any = entries[0].found
+        else:
+            payload = [e.to_dict() for e in entries]
+            found_any = any(e.found for e in entries)
+        typer.echo(jsonlib.dumps(payload, ensure_ascii=False, indent=2))
+        raise typer.Exit(code=0 if found_any else 1)
 
-    if not results:
-        console.print(f"[yellow]No se ha encontrado a[/yellow] [bold]{name}[/bold] en la base de datos.")
-        if not partial:
-            console.print("[dim]Prueba con --partial para buscar nombres que contengan ese texto.[/dim]")
-        raise typer.Exit(code=1)
+    any_found = False
+    for entry in entries:
+        for player in entry.players:
+            any_found = True
+            _print_player(player, state, show_sessions=history, query=entry.query)
 
-    for player in results:
-        _print_player(player, state, show_sessions=history)
-    raise typer.Exit(code=0)
+    not_found = [e.query for e in entries if not e.found]
+    if not_found:
+        _print_not_found(not_found, partial=partial, hidden_servers=hidden_servers)
+
+    raise typer.Exit(code=0 if any_found else 1)
 
 
-def _print_player(player: PlayerResult, state: CliState, *, show_sessions: bool) -> None:
+def _print_not_found(queries: list[str], *, partial: bool, hidden_servers: list[dict]) -> None:
+    names = ", ".join(f"[bold]{q}[/bold]" for q in queries)
+    if len(queries) == 1:
+        console.print(f"[yellow]No se ha encontrado a[/yellow] {names} en la base de datos.")
+    else:
+        console.print(f"[yellow]No se han encontrado en la base de datos:[/yellow] {names}")
+    if not partial:
+        console.print("[dim]Prueba con --partial para buscar nombres que contengan ese texto.[/dim]")
+    if hidden_servers:
+        addresses = ", ".join(s["address"] for s in hidden_servers)
+        console.print(
+            f"[yellow]Aviso:[/yellow] {len(hidden_servers)} servidor(es) ocultan la lista de jugadores "
+            f"([dim]{addresses}[/dim]): en ellos no se puede confirmar si alguien está conectado."
+        )
+
+
+def _print_player(
+    player: PlayerResult, state: CliState, *, show_sessions: bool, query: str | None = None
+) -> None:
     header = Text()
     header.append(player.name, style="bold cyan")
     if player.uuid:
         header.append(f"  uuid: {player.uuid}", style="dim")
-    console.print(Panel(header, title="Jugador", title_align="left", border_style="cyan"))
+    online = player.online_sightings
+    if online:
+        header.append(f"  ● conectado ahora en {len(online)} servidor(es)", style="bold green")
+    else:
+        header.append("  ○ no conectado ahora", style="dim")
+    title = "Jugador"
+    if query is not None and query.casefold() != player.name.casefold():
+        title = f"Jugador · búsqueda «{query}»"
+    console.print(Panel(header, title=title, title_align="left", border_style="cyan"))
+
+    if online:
+        where = Text()
+        where.append("Conectado ahora en: ", style="bold green")
+        for index, sighting in enumerate(online):
+            if index:
+                where.append(" · ")
+            where.append(sighting.label or sighting.address, style="bold")
+            if sighting.label:
+                where.append(f" ({sighting.address})", style="dim")
+        console.print(where)
+
     console.print(
         f"Primera vez visto: [bold]{_ts(state, player.first_seen)}[/bold] ({fmt_ago(player.first_seen)})"
         f" · Última vez: [bold]{_ts(state, player.last_seen)}[/bold] ({fmt_ago(player.last_seen)})"
+        f" · Duración total: [bold]{fmt_duration(player.total_seconds)}[/bold]"
+        f" · Visitas: [bold]{player.visits}[/bold]"
+        f" · Servidores: [bold]{len(player.sightings)}[/bold]"
     )
 
     table = Table(header_style="bold", box=None, title="Servidores donde ha sido visto", title_justify="left")
@@ -426,8 +495,7 @@ def _print_player(player: PlayerResult, state: CliState, *, show_sessions: bool)
     table.add_column("Duración total", no_wrap=True)
     table.add_column("Visitas", justify="right")
     table.add_column("Estado", no_wrap=True)
-    for sighting in sorted(player.sightings, key=lambda s: s.last_seen, reverse=True):
-        total_seconds = sum(max(0, s.last_seen - s.first_seen) for s in sighting.sessions)
+    for sighting in sorted(player.sightings, key=lambda s: (not s.online_now, -s.last_seen)):
         label = Text()
         if sighting.label:
             label.append(sighting.label, style="bold")
@@ -441,14 +509,14 @@ def _print_player(player: PlayerResult, state: CliState, *, show_sessions: bool)
             label,
             _ts(state, sighting.first_seen),
             last_cell,
-            fmt_duration(total_seconds),
+            fmt_duration(sighting.total_seconds),
             str(sighting.visits),
             status,
         )
     console.print(table)
 
     if show_sessions:
-        for sighting in sorted(player.sightings, key=lambda s: s.last_seen, reverse=True):
+        for sighting in sorted(player.sightings, key=lambda s: (not s.online_now, -s.last_seen)):
             title = sighting.label or sighting.address
             sess_table = Table(
                 header_style="bold dim",

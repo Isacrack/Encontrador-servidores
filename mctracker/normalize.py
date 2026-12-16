@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from .models import SamplePlayer
 
 UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 _UUID_HEX_RE = re.compile(r"^[0-9a-f]{32}$")
 NIL_UUID = "00000000-0000-0000-0000-000000000000"
+
+#: Separadores admitidos al pasar varios jugadores en un mismo texto.
+QUERY_SEPARATORS = (",", ";")
 
 #: Minecraft Java permite 3-16 caracteres [A-Za-z0-9_]; se acepta algo más de
 #: margen (p. ej. jugadores de Bedrock vía Geyser, con prefijo "." o espacios).
@@ -43,6 +46,41 @@ def is_uuid(value: object) -> bool:
         return False
     text = value.strip().lower()
     return bool(UUID_RE.match(text) or _UUID_HEX_RE.match(text))
+
+
+def split_player_queries(values: str | Iterable[str] | None) -> list[str]:
+    """Convierte lo que escribe el usuario en una lista de términos de búsqueda.
+
+    Acepta tanto varios argumentos (``["Bobycraft", "Otro"]``) como un texto con
+    separadores (``"Bobycraft, OtroJugador"``); también ``;`` o saltos de línea.
+    Limpia espacios, ignora vacíos y elimina duplicados sin distinguir
+    mayúsculas, conservando el orden de aparición.
+    """
+    if values is None:
+        return []
+    if isinstance(values, str):
+        values = [values]
+
+    terms: list[str] = []
+    seen: set[str] = set()
+    for raw in values:
+        if not isinstance(raw, str):
+            continue
+        text = raw
+        for sep in QUERY_SEPARATORS + ("\n", "\r", "\t"):
+            text = text.replace(sep, " ")
+        # Los nombres de Minecraft no llevan espacios, pero una etiqueta de
+        # búsqueda parcial podría llevarlos; se recorta cada trozo.
+        for piece in text.split():
+            term = piece.strip()
+            if not term:
+                continue
+            key = term.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            terms.append(term)
+    return terms
 
 
 def clean_player_name(value: object) -> str | None:
