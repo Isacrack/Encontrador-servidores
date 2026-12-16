@@ -25,7 +25,8 @@ from scripts.sync_version import read_package_version  # noqa: E402
 
 PAGE = ROOT / "docs" / "index.html"
 
-PAGE_VERSION_RE = re.compile(r"(v)(\d+\.\d+\.\d+)")
+#: Versión de la página en todas sus formas: ``v0.4.0`` y ``mctracker 0.4.0``.
+PAGE_VERSION_RE = re.compile(r"(?P<prefix>\bv|mctracker\s+)(?P<version>\d+\.\d+\.\d+)")
 #: Recursos que el navegador *carga* (no vale contenido externo); los enlaces <a href> sí pueden ser externos.
 EXTERNAL_RESOURCE_RE = re.compile(
     r"""(?:<script[^>]+src=|<img[^>]+src=|<iframe[^>]+src=|<link[^>]+href=|@import\s*(?:url\()?)\s*["']?(https?:)?//""",
@@ -73,7 +74,7 @@ def check() -> list[str]:
 def fix_versions() -> bool:
     html = PAGE.read_text(encoding="utf-8")
     version = read_package_version()
-    new_html = PAGE_VERSION_RE.sub(lambda m: f"{m.group(1)}{version}", html)
+    new_html = PAGE_VERSION_RE.sub(lambda m: f"{m.group('prefix')}{version}", html)
     if new_html != html:
         PAGE.write_text(new_html, encoding="utf-8")
         return True

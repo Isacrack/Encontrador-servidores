@@ -195,7 +195,7 @@
 
 <!-- ================= PORTADA ================= -->
 <div class="hero wrap" id="inicio">
-  <span class="kicker">🧭 v0.3.0 · Python 3.11+ · SQLite · CLI + Web local</span>
+  <span class="kicker">🧭 v0.4.0 · Python 3.11+ · SQLite · CLI + Web local</span>
   <h1>¿En qué servidor está jugando <em>Bobycraft</em>?</h1>
   <p class="lead">
     <strong>mctracker</strong> vigila los servidores de Minecraft Java que tú elijas, apunta en una libreta
@@ -362,7 +362,7 @@ cd mctracker</code></pre>
 source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 pip install -e .</code></pre>
-        <p>Comprueba que funciona: <code>mctracker --version</code> → debe decir <code>mctracker 0.3.0</code>.</p>
+        <p>Comprueba que funciona: <code>mctracker --version</code> → debe decir <code>mctracker 0.4.0</code>.</p>
       </div>
       <div class="step">
         <h3>Prepara tu lista de servidores</h3>
@@ -555,7 +555,7 @@ sightings(id, player_id, server_id,
 
     <h3>Versión siempre sincronizada</h3>
     <p>La fuente de verdad es <code>__version__</code> en <code>mctracker/__init__.py</code>; <code>pyproject.toml</code> y este README se actualizan con un comando. El hook de git y un test lo comprueban.</p>
-<pre><code>python scripts/sync_version.py --bump patch    # 0.3.0 → 0.3.1 (o minor / major)
+<pre><code>python scripts/sync_version.py --bump patch    # +1 al último número (o minor / major)
 python scripts/sync_version.py --set 1.0.0     # fija una versión concreta
 python scripts/sync_version.py --check         # comprueba que todo coincide (sale con 1 si no)
 git config core.hooksPath .githooks            # activa el hook una vez por clon</code></pre>
@@ -623,7 +623,7 @@ pytest -q        # levantan servidores SLP falsos en 127.0.0.1, sin internet</co
 <footer>
   <div class="wrap">
     <div>
-      <strong>mctracker</strong> · v0.3.0 · Python 3.11+ · SQLite · CLI + API/Web local · <a href="https://github.com/Isacrack/mctracker">GitHub</a>
+      <strong>mctracker</strong> · v0.4.0 · Python 3.11+ · SQLite · CLI + API/Web local · <a href="https://github.com/Isacrack/mctracker">GitHub</a>
     </div>
     <div>Hecho con 🧩 para que encontrar a tus amigos sea fácil.</div>
   </div>
