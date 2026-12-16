@@ -32,6 +32,10 @@ jobs:
 
       - name: Configurar Pages
         uses: actions/configure-pages@v5
+        with:
+          # Si GitHub Pages todavía no está activado, lo activa en modo
+          # «GitHub Actions» automáticamente (evita hacerlo a mano en Settings).
+          enablement: true
 
       - name: Subir el sitio estático (docs/)
         uses: actions/upload-pages-artifact@v3
