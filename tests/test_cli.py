@@ -297,3 +297,191 @@ async def test_api_scan_sin_servers_txt(api_client, tmp_path: Path):
     (tmp_path / "servers.txt").unlink()
     r = await client.post("/api/scan")
     assert r.status_code == 400
+
+
+# --------------------------------------------------------------------------- #
+# Búsqueda múltiple (CLI y API)
+# --------------------------------------------------------------------------- #
+def test_cli_find_varios_por_espacios_y_por_comas(tmp_path: Path):
+    from tests.slp_fakes import FakeServerThread, status_payload
+
+    db = tmp_path / "multi.db"
+    servers = tmp_path / "servers.txt"
+    payload = status_payload(
+        online=2,
+        players=[{"name": "Bobycraft", "id": BOBY}, {"name": "Steve", "id": STEVE}],
+    )
+    with FakeServerThread(payload) as fake:
+        servers.write_text(f"127.0.0.1:{fake.port} | Fake\n", encoding="utf-8")
+        base = ["--db", str(db), "--servers", str(servers), "--timeout", "1.5", "--utc"]
+        r = runner.invoke(app, base + ["scan", "--once", "-q"])
+        assert r.exit_code == 0, r.output
+
+        # Varios argumentos separados por espacios
+        r = runner.invoke(app, base + ["find", "Bobycraft", "Steve"])
+        assert r.exit_code == 0, r.output
+        assert "Bobycraft" in r.output and "Steve" in r.output
+        assert r.output.count("Servidores donde ha sido visto") == 2
+        assert "Conectado ahora en:" in r.output
+        assert "Duración total" in r.output and "Visitas" in r.output
+
+        # Varios en un solo argumento separados por comas
+        r = runner.invoke(app, base + ["find", "Bobycraft,Steve"])
+        assert r.exit_code == 0, r.output
+        assert r.output.count("Servidores donde ha sido visto") == 2
+
+        # Mezcla: encontrado + no encontrado (sigue saliendo con código 0)
+        r = runner.invoke(app, base + ["find", "Bobycraft, Nadie"])
+        assert r.exit_code == 0, r.output
+        assert "Bobycraft" in r.output
+        assert "No se ha encontrado a" in r.output and "Nadie" in r.output
+
+        # Ninguno encontrado -> código 1
+        r = runner.invoke(app, base + ["find", "Nadie1", "Nadie2"])
+        assert r.exit_code == 1, r.output
+        assert "Nadie1" in r.output and "Nadie2" in r.output
+
+        # --partial con varios términos (dos coincidencias para 'bob' no aplica; usamos 'b' y 'st')
+        r = runner.invoke(app, base + ["find", "bob", "ste", "--partial", "--json"])
+        assert r.exit_code == 0, r.output
+        data = json.loads(r.stdout)
+        assert [e["query"] for e in data] == ["bob", "ste"]
+        assert [p["name"] for p in data[0]["players"]] == ["Bobycraft"]
+        assert [p["name"] for p in data[1]["players"]] == ["Steve"]
+        assert data[0]["online_now"] is True
+        assert data[0]["players"][0]["sightings"][0]["label"] == "Fake"
+
+        # --history con varios
+        r = runner.invoke(app, base + ["find", "Bobycraft,Steve", "--history"])
+        assert r.exit_code == 0, r.output
+        assert r.output.count("Historial en Fake") == 2
+
+
+def test_cli_find_un_solo_termino_mantiene_formato_json(tmp_path: Path):
+    from tests.slp_fakes import FakeServerThread, status_payload
+
+    db = tmp_path / "uno.db"
+    servers = tmp_path / "servers.txt"
+    with FakeServerThread(
+        status_payload(online=1, players=[{"name": "Bobycraft", "id": BOBY}])
+    ) as fake:
+        servers.write_text(f"127.0.0.1:{fake.port} | Fake\n", encoding="utf-8")
+        base = ["--db", str(db), "--servers", str(servers), "--timeout", "1.5", "--utc"]
+        assert runner.invoke(app, base + ["scan", "--once", "-q"]).exit_code == 0
+        r = runner.invoke(app, base + ["find", "Bobycraft", "--json"])
+        assert r.exit_code == 0, r.output
+        data = json.loads(r.stdout)
+        # Lista plana de jugadores (compatible con versiones anteriores)
+        assert isinstance(data, list) and data[0]["name"] == "Bobycraft"
+        assert data[0]["online_now"] is True and data[0]["online_servers"] == [f"127.0.0.1:{fake.port}"]
+        assert "total_seconds" in data[0] and data[0]["sightings"][0]["total_seconds"] == 0
+
+
+def test_cli_find_avisa_de_servidores_con_lista_oculta(tmp_path: Path):
+    from tests.slp_fakes import FakeServerThread, status_payload
+
+    db = tmp_path / "hidden.db"
+    servers = tmp_path / "servers.txt"
+    with FakeServerThread(
+        status_payload(online=50, maximum=100, include_sample=False)
+    ) as fake:
+        servers.write_text(f"127.0.0.1:{fake.port} | Oculto\n", encoding="utf-8")
+        base = ["--db", str(db), "--servers", str(servers), "--timeout", "1.5", "--utc"]
+        assert runner.invoke(app, base + ["scan", "--once", "-q"]).exit_code == 0
+        r = runner.invoke(app, base + ["find", "Bobycraft"])
+        assert r.exit_code == 1, r.output
+        assert "No se ha encontrado a" in r.output
+        assert "ocultan la lista de jugadores" in r.output
+        assert f"127.0.0.1:{fake.port}" in r.output
+
+
+def test_cli_find_sin_terminos_validos(tmp_path: Path):
+    from tests.slp_fakes import FakeServerThread
+
+    db = tmp_path / "vacio.db"
+    with FakeServerThread() as fake:
+        base = ["--db", str(db), "--servers", str(tmp_path / "s.txt"), "--timeout", "1.5"]
+        (tmp_path / "s.txt").write_text(f"127.0.0.1:{fake.port}\n", encoding="utf-8")
+        assert runner.invoke(app, base + ["scan", "--once", "-q"]).exit_code == 0
+        # Un argumento que solo contiene comas/espacios -> sin términos
+        r = runner.invoke(app, base + ["find", ",,,"])
+        assert r.exit_code == 2, r.output
+
+
+async def test_api_players_search_multiples(api_client):
+    client, _ = api_client
+    r = await client.get("/api/players/search?names=Bobycraft,Steve,Nadie&history=true")
+    assert r.status_code == 200, r.text
+    data = r.json()
+    assert data["queries"] == ["Bobycraft", "Steve", "Nadie"]
+    assert data["found"] is True
+    assert data["found_players"] == 2 and data["count"] == 2
+    assert data["not_found"] == ["Nadie"]
+    assert [x["query"] for x in data["results"]] == ["Bobycraft", "Steve", "Nadie"]
+    assert [x["found"] for x in data["results"]] == [True, True, False]
+
+    boby = data["results"][0]["players"][0]
+    assert boby["name"] == "Bobycraft" and boby["uuid"] == BOBY
+    assert boby["online_now"] is True
+    assert boby["online_servers"] == ["mc.ejemplo.net:25565"]
+    assert boby["sightings"][0]["label"] == "Ejemplo"
+    assert "sessions" in boby["sightings"][0]  # history=true
+    assert data["online_players"][0]["name"] == "Bobycraft"
+    assert data["online_players"][0]["servers"][0]["label"] == "Ejemplo"
+    assert data["results"][2]["players"] == []
+
+    # Sin history: no se envían las sesiones
+    r = await client.get("/api/players/search?names=Bobycraft")
+    assert r.status_code == 200
+    assert "sessions" not in r.json()["results"][0]["players"][0]["sightings"][0]
+
+    # Búsqueda parcial sobre varios términos
+    r = await client.get("/api/players/search?names=bob,ste&partial=true")
+    data = r.json()
+    assert [x["players"][0]["name"] for x in data["results"]] == ["Bobycraft", "Steve"]
+
+    # Ninguno encontrado: 200 con found=false (no es un error)
+    r = await client.get("/api/players/search?names=Nadie,Otra")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["found"] is False and data["count"] == 0
+    assert data["not_found"] == ["Nadie", "Otra"]
+
+    # Sin nombres -> 400
+    r = await client.get("/api/players/search?names=,;")
+    assert r.status_code == 400
+    r = await client.get("/api/players/search")
+    assert r.status_code == 422
+
+
+async def test_api_players_search_incluye_servidores_con_lista_oculta(api_client):
+    client, web_app = api_client
+    from mctracker.database import Database
+    from mctracker.models import ScanResult, ServerTarget, StatusSnapshot
+
+    db: Database = web_app.state.db
+    await db.record_scan(
+        ScanResult(
+            target=ServerTarget("oculto.ejemplo.net", 25565, label="Oculto"),
+            online=True,
+            scanned_at=int(time.time()),
+            resolved_host="oculto.ejemplo.net",
+            resolved_port=25565,
+            status=StatusSnapshot(
+                players_online=80, players_max=100, sample=None, version_name="1.20.4", source="test"
+            ),
+        )
+    )
+    r = await client.get("/api/players/search?names=Bobycraft,Nadie")
+    data = r.json()
+    assert [h["address"] for h in data["hidden_servers"]] == ["oculto.ejemplo.net:25565"]
+    assert data["hidden_servers"][0]["label"] == "Oculto"
+    assert data["hidden_servers"][0]["last_scan_at_iso"].endswith("+00:00")
+
+
+async def test_api_players_search_no_duplica_jugador(api_client):
+    client, _ = api_client
+    r = await client.get(f"/api/players/search?names={BOBY},Bobycraft")
+    data = r.json()
+    assert [len(x["players"]) for x in data["results"]] == [1, 0]
+    assert data["found_players"] == 1

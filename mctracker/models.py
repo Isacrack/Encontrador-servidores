@@ -111,6 +111,15 @@ class SightingRow:
     online_now: bool
     sessions: list[SessionRow] = field(default_factory=list)
 
+    @property
+    def total_seconds(self) -> int:
+        """Tiempo acumulado de todas las visitas a este servidor (segundos)."""
+        total = sum(max(0, s.last_seen - s.first_seen) for s in self.sessions)
+        if self.sessions:
+            return total
+        # Sin sesiones cargadas: cota mínima (última - primera visita).
+        return max(0, self.last_seen - self.first_seen)
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "address": self.address,
@@ -121,6 +130,7 @@ class SightingRow:
             "last_seen": self.last_seen,
             "visits": self.visits,
             "online_now": self.online_now,
+            "total_seconds": self.total_seconds,
             "sessions": [s.to_dict() for s in self.sessions],
         }
 
@@ -135,14 +145,62 @@ class PlayerResult:
     last_seen: int
     sightings: list[SightingRow] = field(default_factory=list)
 
+    @property
+    def online_now(self) -> bool:
+        """True si está conectado ahora mismo en al menos un servidor."""
+        return any(s.online_now for s in self.sightings)
+
+    @property
+    def online_sightings(self) -> list[SightingRow]:
+        """Servidores en los que está conectado ahora mismo."""
+        return [s for s in self.sightings if s.online_now]
+
+    @property
+    def total_seconds(self) -> int:
+        """Tiempo acumulado en todos los servidores (segundos)."""
+        return sum(s.total_seconds for s in self.sightings)
+
+    @property
+    def visits(self) -> int:
+        """Número total de visitas (sesiones) sumando todos los servidores."""
+        return sum(s.visits for s in self.sightings)
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "uuid": self.uuid,
             "first_seen": self.first_seen,
             "last_seen": self.last_seen,
+            "online_now": self.online_now,
+            "online_servers": [s.address for s in self.online_sightings],
             "servers_count": len(self.sightings),
+            "visits": self.visits,
+            "total_seconds": self.total_seconds,
             "sightings": [s.to_dict() for s in self.sightings],
+        }
+
+
+@dataclass
+class PlayerSearchEntry:
+    """Resultado de buscar un término: los jugadores que coinciden (0, 1 o varios)."""
+
+    query: str
+    players: list[PlayerResult] = field(default_factory=list)
+
+    @property
+    def found(self) -> bool:
+        return bool(self.players)
+
+    @property
+    def online_now(self) -> bool:
+        return any(p.online_now for p in self.players)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "query": self.query,
+            "found": self.found,
+            "online_now": self.online_now,
+            "players": [p.to_dict() for p in self.players],
         }
 
 

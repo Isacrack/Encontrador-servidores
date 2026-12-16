@@ -71,6 +71,15 @@
   .row-actions { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 10px; flex-wrap: wrap; }
   .hide { display: none; }
   a { color: var(--accent-2); }
+  .summary { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .chip { background: var(--panel); border: 1px solid var(--border); border-radius: 999px; padding: 5px 12px; font-size: 13px; color: var(--muted); }
+  .chip strong { color: var(--text); }
+  .chip.on strong { color: var(--accent); }
+  .chip.miss strong { color: var(--danger); }
+  .chip.warn strong { color: var(--warn); }
+  .group-title { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .8px; margin: 18px 0 6px; }
+  .online-line { color: var(--accent); font-size: 13px; margin: 2px 0 8px; }
+  .notice { background: rgba(251,191,36,.08); border: 1px solid rgba(251,191,36,.35); color: var(--warn); border-radius: 10px; padding: 10px 14px; margin-bottom: 12px; font-size: 13px; }
   footer { color: var(--muted); font-size: 12px; text-align: center; padding: 10px 0 30px; }
 </style>
 </head>
@@ -91,7 +100,7 @@
   <!-- Buscar -->
   <section id="tab-search">
     <form class="search" id="search-form">
-      <input type="text" id="q" placeholder="Nombre de jugador o UUID (p. ej. Bobycraft)" autocomplete="off" autofocus>
+      <input type="text" id="q" placeholder="Uno o varios jugadores separados por comas (p. ej. Bobycraft, Jugador2)" autocomplete="off" autofocus>
       <label class="check"><input type="checkbox" id="partial"> Coincidencia parcial</label>
       <label class="check"><input type="checkbox" id="history"> Ver sesiones</label>
       <button type="submit" id="search-btn">Buscar</button>
@@ -178,12 +187,28 @@ async function loadStats() {
   }
 }
 
-/* ---------------- Búsqueda de jugador ---------------- */
-function renderPlayer(p, showHistory) {
-  const sightings = p.sightings || [];
+/* ---------------- Búsqueda de jugador(es) ---------------- */
+function parseQueries(text) {
+  // Acepta "A, B", "A;B", "A B": varios nombres/UUIDs en un solo campo.
+  const seen = new Set();
+  const out = [];
+  for (const piece of String(text || "").split(/[,;\s]+/)) {
+    const term = piece.trim();
+    if (!term) continue;
+    const key = term.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(term);
+  }
+  return out;
+}
+
+function renderPlayer(p, showHistory, query) {
+  const sightings = (p.sightings || []).slice().sort((a, b) => (Number(b.online_now) - Number(a.online_now)) || (b.last_seen - a.last_seen));
+  const online = sightings.filter((s) => s.online_now);
   const rows = sightings.map((s) => {
     const sessions = s.sessions || [];
-    const total = sessions.reduce((acc, x) => acc + Math.max(0, x.last_seen - x.first_seen), 0);
+    const total = typeof s.total_seconds === "number" ? s.total_seconds : sessions.reduce((acc, x) => acc + Math.max(0, x.last_seen - x.first_seen), 0);
     const name = s.label ? `<strong>${esc(s.label)}</strong><div class="muted small">${esc(s.address)}</div>` : `<strong>${esc(s.address)}</strong>`;
     const state = s.online_now ? `<span class="badge on">conectado ahora</span>` : `<span class="muted">—</span>`;
     let sessionsHtml = "";
@@ -203,10 +228,16 @@ function renderPlayer(p, showHistory) {
     </tr>${sessionsHtml ? `<tr><td colspan="6" style="padding-top:0">${sessionsHtml}</td></tr>` : ""}`;
   }).join("");
 
+  const header = `<h2>${esc(p.name)} ${online.length ? `<span class="badge on">conectado ahora</span>` : ""}</h2>`;
+  const onlineLine = online.length
+    ? `<div class="online-line">● Conectado ahora en: ${online.map((s) => `${s.label ? `<strong>${esc(s.label)}</strong> (${esc(s.address)})` : `<strong>${esc(s.address)}</strong>`}`).join(" · ")}</div>`
+    : `<div class="muted small" style="margin-bottom:8px">○ No está conectado ahora mismo en ningún servidor monitorizado</div>`;
+
   return `<div class="card">
-    <h2>${esc(p.name)} ${p.servers_count ? "" : ""}</h2>
+    ${header}
     ${p.uuid ? `<div class="uuid">${esc(p.uuid)}</div>` : ""}
-    <div class="meta">Primera vez visto: <strong>${fmtDate(p.first_seen_iso)}</strong> (${fmtAgo(p.first_seen_iso)}) · Última vez: <strong>${fmtDate(p.last_seen_iso)}</strong> (${fmtAgo(p.last_seen_iso)}) · ${sightings.length} servidor(es)</div>
+    ${onlineLine}
+    <div class="meta">Primera vez visto: <strong>${fmtDate(p.first_seen_iso)}</strong> (${fmtAgo(p.first_seen_iso)}) · Última vez: <strong>${fmtDate(p.last_seen_iso)}</strong> (${fmtAgo(p.last_seen_iso)}) · Duración total: <strong>${fmtDuration(p.total_seconds || 0)}</strong> · Visitas: <strong>${p.visits || 0}</strong> · ${sightings.length} servidor(es)</div>
     <table>
       <thead><tr><th>Servidor</th><th>Primera vez</th><th>Última vez</th><th>Duración total</th><th style="text-align:right">Visitas</th><th>Estado</th></tr></thead>
       <tbody>${rows || `<tr><td colspan="6" class="muted">Sin avistamientos registrados.</td></tr>`}</tbody>
@@ -214,25 +245,75 @@ function renderPlayer(p, showHistory) {
   </div>`;
 }
 
+function renderHiddenNotice(hiddenServers) {
+  if (!hiddenServers || !hiddenServers.length) return "";
+  const list = hiddenServers.map((s) => (s.label ? `<strong>${esc(s.label)}</strong> (${esc(s.address)})` : esc(s.address))).join(", ");
+  return `<div class="notice">Aviso: ${hiddenServers.length} servidor(es) ocultan la lista de jugadores (${list}). En ellos no se puede confirmar si alguien está conectado.</div>`;
+}
+
 async function searchPlayer(ev) {
   if (ev) ev.preventDefault();
-  const q = $("#q").value.trim();
   const box = $("#search-results");
-  if (!q) { box.innerHTML = `<div class="empty">Escribe un nombre de jugador o un UUID.</div>`; return; }
+  const queries = parseQueries($("#q").value);
+  if (!queries.length) { box.innerHTML = `<div class="empty">Escribe uno o varios nombres de jugador o UUIDs (separados por comas).</div>`; return; }
   const partial = $("#partial").checked;
   const history = $("#history").checked;
   const btn = $("#search-btn");
   btn.disabled = true;
-  box.innerHTML = `<div class="empty">Buscando…</div>`;
+  box.innerHTML = `<div class="empty">Buscando${queries.length > 1 ? ` ${queries.length} jugadores` : ""}…</div>`;
+
   try {
-    const data = await api(`/api/players/${encodeURIComponent(q)}?partial=${partial}&history=${history}`);
-    box.innerHTML = data.players.map((p) => renderPlayer(p, history)).join("");
-  } catch (err) {
-    if (/no encontrado/i.test(err.message)) {
-      box.innerHTML = `<div class="card"><div class="empty">No se ha encontrado a <strong>${esc(q)}</strong> en la base de datos.<br><span class="small">Prueba a marcar «Coincidencia parcial».</span></div></div>`;
+    let html = "";
+    if (queries.length === 1) {
+      // Compatibilidad: un solo término usa el endpoint clásico.
+      const q = queries[0];
+      try {
+        const data = await api(`/api/players/${encodeURIComponent(q)}?partial=${partial}&history=${history}`);
+        const onlineNow = data.players.filter((p) => p.online_now).length;
+        html += `<div class="summary">
+          <span class="chip">Resultados: <strong>${data.count}</strong></span>
+          <span class="chip on">Conectados ahora: <strong>${onlineNow}</strong></span>
+        </div>`;
+        html += data.players.map((p) => renderPlayer(p, history)).join("");
+      } catch (err) {
+        if (/no encontrado/i.test(err.message)) {
+          // Aprovechamos el endpoint múltiple para saber si hay servidores con lista oculta.
+          let hidden = [];
+          try { hidden = (await api(`/api/players/search?names=${encodeURIComponent(q)}&partial=${partial}&history=${history}`)).hidden_servers || []; } catch { /* opcional */ }
+          html += `<div class="card"><div class="empty">No se ha encontrado a <strong>${esc(q)}</strong> en la base de datos.<br><span class="small">Prueba a marcar «Coincidencia parcial».</span></div></div>`;
+          html += renderHiddenNotice(hidden);
+        } else {
+          throw err;
+        }
+      }
     } else {
-      box.innerHTML = `<div class="card error">Error: ${esc(err.message)}</div>`;
+      const data = await api(`/api/players/search?names=${encodeURIComponent(queries.join(","))}&partial=${partial}&history=${history}`);
+      html += `<div class="summary">
+        <span class="chip">Buscados: <strong>${data.queries.length}</strong></span>
+        <span class="chip">Encontrados: <strong>${data.found_players}</strong></span>
+        <span class="chip on">Conectados ahora: <strong>${data.online_players.length}</strong></span>
+        ${data.not_found.length ? `<span class="chip miss">No encontrados: <strong>${data.not_found.length}</strong></span>` : ""}
+        ${data.hidden_servers.length ? `<span class="chip warn">Lista oculta: <strong>${data.hidden_servers.length}</strong></span>` : ""}
+      </div>`;
+      if (data.online_players.length) {
+        html += `<div class="online-line">● Ahora mismo conectados: ${data.online_players.map((o) => `<strong>${esc(o.name)}</strong> en ${o.servers.map((s) => esc(s.label || s.address)).join(", ")}`).join(" · ")}</div>`;
+      }
+      for (const entry of data.results) {
+        html += `<div class="group-title">Búsqueda: ${esc(entry.query)}</div>`;
+        if (!entry.players.length) {
+          html += `<div class="card"><div class="empty">No se ha encontrado a <strong>${esc(entry.query)}</strong> en la base de datos.</div></div>`;
+          continue;
+        }
+        html += entry.players.map((p) => renderPlayer(p, history, entry.query)).join("");
+      }
+      if (data.not_found.length) {
+        html += `<div class="card"><div class="empty">Sin resultados para: ${data.not_found.map((q) => `<strong>${esc(q)}</strong>`).join(", ")}${partial ? "" : `<br><span class="small">Prueba a marcar «Coincidencia parcial».</span>`}</div></div>`;
+      }
+      html += renderHiddenNotice(data.hidden_servers);
     }
+    box.innerHTML = html;
+  } catch (err) {
+    box.innerHTML = `<div class="card error">Error: ${esc(err.message)}</div>`;
   } finally {
     btn.disabled = false;
   }

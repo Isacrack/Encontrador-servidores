@@ -67,3 +67,27 @@ def test_sample_visible():
     assert _snap(0, None).sample_visible is True
     assert _snap(50, ()) .sample_visible is False  # anuncia 50 y no da nombres
     assert _snap(50, None).sample_visible is False
+
+
+# --------------------------------------------------------------------------- #
+# split_player_queries
+# --------------------------------------------------------------------------- #
+from mctracker.normalize import split_player_queries  # noqa: E402
+
+
+def test_split_player_queries_varios_formatos():
+    assert split_player_queries("Bobycraft") == ["Bobycraft"]
+    assert split_player_queries("Bobycraft,Jugador2") == ["Bobycraft", "Jugador2"]
+    assert split_player_queries("Bobycraft, Jugador2 ; Steve") == ["Bobycraft", "Jugador2", "Steve"]
+    assert split_player_queries(["Bobycraft", "Jugador2"]) == ["Bobycraft", "Jugador2"]
+    assert split_player_queries(["Bobycraft,Jugador2", "Steve"]) == ["Bobycraft", "Jugador2", "Steve"]
+    assert split_player_queries("  A ,, B , A ") == ["A", "B"]  # dedupe sin distinguir mayúsculas
+    assert split_player_queries(["A", "a"]) == ["A"]
+    assert split_player_queries("") == []
+    assert split_player_queries(None) == []
+    assert split_player_queries(["  ", ","]) == []
+
+
+def test_split_player_queries_preserva_orden_y_uuid():
+    uuid = "069a79f4-44e9-4726-a5be-fca90e38aaf5"
+    assert split_player_queries(f"Steve,{uuid},Bobycraft") == ["Steve", uuid, "Bobycraft"]

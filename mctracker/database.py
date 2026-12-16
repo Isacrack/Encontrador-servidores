@@ -26,6 +26,7 @@ import aiosqlite
 
 from .models import (
     PlayerResult,
+    PlayerSearchEntry,
     RecordOutcome,
     SamplePlayer,
     ScanResult,
@@ -40,6 +41,8 @@ DEFAULT_STALE_AFTER = 1800  # segundos sin escaneo tras los cuales "online ahora
 #: Separación máxima entre dos muestreos para considerar que una visita continúa.
 #: Si el hueco es mayor (servidor caído, proceso parado...), se abre una visita nueva.
 DEFAULT_GAP_LIMIT = 3600
+#: Máximo de coincidencias por término en búsquedas parciales (``--partial``).
+MAX_PARTIAL_MATCHES_PER_QUERY = 50
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS servers (
@@ -393,45 +396,87 @@ class Database:
         if not query:
             return []
 
-        uuid_query = normalize_uuid(query) if is_uuid(query) else None
+        stale_cutoff = int(time.time()) - stale_after
+        players = await self._match_players(query, partial=partial)
+        return [await self._player_result(row, stale_cutoff) for row in players]
+
+    async def find_players(
+        self,
+        queries: list[str] | tuple[str, ...],
+        *,
+        partial: bool = False,
+        stale_after: int = DEFAULT_STALE_AFTER,
+        max_matches: int = MAX_PARTIAL_MATCHES_PER_QUERY,
+    ) -> list[PlayerSearchEntry]:
+        """Busca varios jugadores (nombres o UUIDs) de una vez.
+
+        Devuelve una entrada por término **en el mismo orden** que ``queries``,
+        de modo que quien llama pueda mostrar también los términos no encontrados.
+        Si un término coincide con varios jugadores (con ``partial=True``),
+        aparecen todos dentro de su entrada. Un mismo jugador solo se devuelve
+        una vez aunque dos términos apunten a él.
+        """
+        seen_terms: set[str] = set()
+        seen_player_ids: set[int] = set()
+        stale_cutoff = int(time.time()) - stale_after
+        entries: list[PlayerSearchEntry] = []
+
+        for raw in queries:
+            query = raw.strip()
+            if not query:
+                continue
+            key = query.casefold()
+            if key in seen_terms:
+                continue  # término repetido: no duplicamos resultados
+            seen_terms.add(key)
+
+            entry = PlayerSearchEntry(query=query)
+            rows = await self._match_players(query, partial=partial, limit=max_matches)
+            for row in rows:
+                player_id = int(row["id"])
+                if player_id in seen_player_ids:
+                    continue
+                seen_player_ids.add(player_id)
+                entry.players.append(await self._player_result(row, stale_cutoff))
+            entries.append(entry)
+        return entries
+
+    async def _match_players(
+        self, query: str, *, partial: bool, limit: int = 50
+    ) -> list[aiosqlite.Row]:
+        """Filas de ``players`` que coinciden con un término (UUID o nombre)."""
         conn = self.conn
+        uuid_query = normalize_uuid(query) if is_uuid(query) else None
         if uuid_query is not None:
-            players = await self._fetchall(
+            return await self._fetchall(
                 conn, "SELECT * FROM players WHERE uuid = ? ORDER BY last_seen DESC", (uuid_query,)
             )
-        elif partial:
-            pattern = _like_pattern(query.casefold())
-            players = await self._fetchall(
+        if partial:
+            return await self._fetchall(
                 conn,
                 """
                 SELECT * FROM players
                  WHERE name_key LIKE ? ESCAPE '\\'
                  ORDER BY last_seen DESC
-                 LIMIT 50
+                 LIMIT ?
                 """,
-                (pattern,),
+                (_like_pattern(query.casefold()), limit),
             )
-        else:
-            players = await self._fetchall(
-                conn,
-                "SELECT * FROM players WHERE name_key = ? ORDER BY last_seen DESC",
-                (query.casefold(),),
-            )
+        return await self._fetchall(
+            conn,
+            "SELECT * FROM players WHERE name_key = ? ORDER BY last_seen DESC",
+            (query.casefold(),),
+        )
 
-        stale_cutoff = int(time.time()) - stale_after
-        results: list[PlayerResult] = []
-        for player in players:
-            sightings = await self._sightings_for_player(int(player["id"]), stale_cutoff)
-            results.append(
-                PlayerResult(
-                    name=player["name"],
-                    uuid=player["uuid"],
-                    first_seen=int(player["first_seen"]),
-                    last_seen=int(player["last_seen"]),
-                    sightings=sightings,
-                )
-            )
-        return results
+    async def _player_result(self, row: aiosqlite.Row, stale_cutoff: int) -> PlayerResult:
+        sightings = await self._sightings_for_player(int(row["id"]), stale_cutoff)
+        return PlayerResult(
+            name=row["name"],
+            uuid=row["uuid"],
+            first_seen=int(row["first_seen"]),
+            last_seen=int(row["last_seen"]),
+            sightings=sightings,
+        )
 
     async def _sightings_for_player(self, player_id: int, stale_cutoff: int) -> list[SightingRow]:
         rows = await self._fetchall(
@@ -515,6 +560,31 @@ class Database:
                 "last_seen": int(row["last_seen"]),
                 "visits": int(row["visits"]),
                 "servers": int(row["servers"]),
+            }
+            for row in rows
+        ]
+
+    async def hidden_sample_servers(self) -> list[dict[str, Any]]:
+        """Servidores cuyo último escaneo no publicó la lista de jugadores.
+
+        En ellos no se puede confirmar quién está conectado. Se usa para avisar
+        en las búsquedas de jugadores no encontrados.
+        """
+        rows = await self._fetchall(
+            self.conn,
+            """
+            SELECT address, label, last_scan_at, players_online
+              FROM servers
+             WHERE last_online = 1 AND sample_hidden = 1
+             ORDER BY address
+            """,
+        )
+        return [
+            {
+                "address": row["address"],
+                "label": row["label"],
+                "last_scan_at": _opt_int(row["last_scan_at"]),
+                "players_online": _opt_int(row["players_online"]),
             }
             for row in rows
         ]

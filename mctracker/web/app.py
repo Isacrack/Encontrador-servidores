@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from ..config import Settings
 from ..database import DEFAULT_STALE_AFTER, Database, DatabaseError
 from ..formatting import fmt_iso, fmt_ts
+from ..normalize import split_player_queries
 from ..scanner import CycleSummary, scan_forever
 from ..servers_file import ServersFileError
 
@@ -175,6 +176,85 @@ async def api_players(
     return {"count": len(rows), "players": rows}
 
 
+def _serialize_player_result(result: Any, *, history: bool) -> dict[str, Any]:
+    """Convierte un ``PlayerResult`` en el JSON que consume la web/API."""
+    data = _serialize_player(result.to_dict())
+    if not history:
+        for sighting in data["sightings"]:
+            sighting.pop("sessions", None)
+    return data
+
+
+@app.get("/api/players/search")
+async def api_players_search(
+    names: str = Query(..., description="Nombres o UUIDs separados por comas, p. ej. Bobycraft,Jugador2"),
+    partial: bool = Query(False, description="Buscar coincidencias parciales del nombre"),
+    history: bool = Query(False, description="Incluir las sesiones individuales"),
+) -> dict[str, Any]:
+    """Busca varios jugadores de una vez y devuelve los resultados agrupados por término."""
+    queries = split_player_queries(names)
+    if not queries:
+        raise HTTPException(status_code=400, detail="indica al menos un nombre o UUID en 'names'")
+
+    entries = await state.database.find_players(queries, partial=partial)
+    hidden = await state.database.hidden_sample_servers()
+
+    results = []
+    found_players = 0
+    not_found: list[str] = []
+    online_players: list[dict[str, Any]] = []
+    for entry in entries:
+        players = [_serialize_player_result(p, history=history) for p in entry.players]
+        found_players += len(players)
+        if not entry.found:
+            not_found.append(entry.query)
+        for player in players:
+            if player["online_now"]:
+                online_players.append(
+                    {
+                        "name": player["name"],
+                        "query": entry.query,
+                        "servers": [
+                            {
+                                "address": s["address"],
+                                "label": s["label"],
+                            }
+                            for s in player["sightings"]
+                            if s["online_now"]
+                        ],
+                    }
+                )
+        results.append(
+            {
+                "query": entry.query,
+                "found": entry.found,
+                "online_now": entry.online_now,
+                "players": players,
+            }
+        )
+
+    return {
+        "queries": queries,
+        "partial": partial,
+        "history": history,
+        "found": found_players > 0,
+        "count": found_players,
+        "found_players": found_players,
+        "not_found": not_found,
+        "online_players": online_players,
+        "hidden_servers": [
+            {
+                "address": s["address"],
+                "label": s["label"],
+                "last_scan_at_iso": fmt_iso(s["last_scan_at"]),
+                "players_online": s["players_online"],
+            }
+            for s in hidden
+        ],
+        "results": results,
+    }
+
+
 @app.get("/api/players/{name}")
 async def api_player(
     name: str,
@@ -184,14 +264,7 @@ async def api_player(
     results = await state.database.find_player(name, partial=partial)
     if not results:
         raise HTTPException(status_code=404, detail=f"jugador '{name}' no encontrado")
-    players = []
-    for result in results:
-        data = result.to_dict()
-        data = _serialize_player(data)
-        if not history:
-            for s in data["sightings"]:
-                s.pop("sessions", None)
-        players.append(data)
+    players = [_serialize_player_result(p, history=history) for p in results]
     return {"query": name, "partial": partial, "count": len(players), "players": players}
 
 

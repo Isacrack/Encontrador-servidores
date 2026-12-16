@@ -134,30 +134,49 @@ mctracker scan --once --quiet                         # solo la línea de resume
 
 `servers.txt` se relee en cada ciclo: puedes añadir o quitar servidores sin reiniciar el proceso.
 
-### 3.3 Buscar un jugador
+### 3.3 Buscar jugadores (uno o varios)
 
 ```bash
-mctracker find Bobycraft              # nombre exacto (sin distinguir mayúsculas) o UUID
-mctracker find Bobycraft --history    # añade el desglose de cada visita (sesiones)
-mctracker find bob --partial          # coincidencias parciales del nombre
-mctracker find Bobycraft --json       # salida JSON
+mctracker find Bobycraft                       # un jugador: nombre exacto (sin distinguir mayúsculas) o UUID
+mctracker find Bobycraft --history             # añade el desglose de cada visita (sesiones)
+mctracker find bob --partial                   # coincidencias parciales del nombre
+mctracker find Bobycraft --json                # salida JSON
 mctracker find 069a79f4-44e9-4726-a5be-fca90e38aaf5   # búsqueda por UUID
+
+# Varios jugadores a la vez (por espacios o por comas)
+mctracker find Bobycraft OtroJugador
+mctracker find Bobycraft,OtroJugador
+mctracker find Bobycraft,OtroJugador,Nadie --partial --history
+mctracker find Bobycraft,OtroJugador --json    # una entrada por término buscado
 ```
+
+La salida indica para cada jugador si está **conectado ahora** (y en qué servidor), sus servidores
+con primera/última vez, duración total, número de visitas y sesiones (`--history`). Los términos no
+encontrados se listan al final; si algún servidor monitorizado oculta la lista de jugadores
+(`sample_hidden`) se avisa de que ahí no se puede confirmar quién está conectado. Código de salida:
+`0` si al menos un término se encontró, `1` si ninguno.
 
 Salida típica:
 
 ```
-╭─ Jugador ──────────────────────────────────────────────────────────────╮
-│ Bobycraft  uuid: 069a79f4-44e9-4726-a5be-fca90e38aaf5                  │
-╰────────────────────────────────────────────────────────────────────────╯
-Primera vez visto: 2026-12-16 20:41 (hace 2 h) · Última vez: 2026-12-16 20:42 (hace 2 h)
+╭─ Jugador ─────────────────────────────────────────────────────────────────────────────────╮
+│ Bobycraft  uuid: 069a79f4-44e9-4726-a5be-fca90e38aaf5  ● conectado ahora en 2 servidor(es) │
+╰───────────────────────────────────────────────────────────────────────────────────────────╯
+Conectado ahora en: Servidor B (127.0.0.1:34141) · Servidor A (127.0.0.1:46813)
+Primera vez visto: 2026-12-16 21:12 (hace 2 min) · Última vez: 2026-12-16 21:12 (hace 1 min)
+  · Duración total: 4 min · Visitas: 2 · Servidores: 2
 Servidores donde ha sido visto
- Servidor         Primera vez       Última vez        Duración total  Visitas  Estado
- Fake B           2026-12-16 20:41  2026-12-16 20:42  3 s                   1  conectado ahora
- 127.0.0.1:39631                    ahora mismo
- Fake A           2026-12-16 20:41  2026-12-16 20:42  3 s                   1  —
- 127.0.0.1:44201                    ahora mismo
+ Servidor    Primera vez       Última vez        Duración total  Visitas  Estado
+ Servidor B  2026-12-16 21:12  2026-12-16 21:12  2 s                   1  conectado ahora
+ Servidor A  2026-12-16 20:50  2026-12-16 21:12  4 min                 1  —
 ```
+
+Formato JSON:
+
+- Un solo término: lista plana de jugadores (compatible con versiones anteriores).
+- Varios términos: lista de entradas `{"query", "found", "online_now", "players": [...]}` en el orden
+  de búsqueda, incluidas las no encontradas. Cada jugador incluye `online_now`, `online_servers`,
+  `servers_count`, `visits`, `total_seconds` y `sightings` (cada uno con `total_seconds` y `sessions`).
 
 ### 3.4 Otros comandos
 
@@ -181,11 +200,15 @@ mctracker serve --port 8000
 mctracker serve --port 8000 --scan --interval 120
 ```
 
-Abre <http://127.0.0.1:8000>: tiene buscador de jugador (con coincidencia parcial y sesiones),
-lista de servidores con su estado y lista de jugadores. La API REST está en `/docs` (Swagger).
+Abre <http://127.0.0.1:8000>: tiene buscador de jugadores (escribe uno o varios separados por comas,
+p. ej. `Bobycraft, Jugador2`; con coincidencia parcial y sesiones), lista de servidores con su estado
+y lista de jugadores. Con varios términos muestra un resumen (buscados / encontrados / conectados
+ahora / no encontrados), los resultados agrupados por jugador y servidor, y un aviso si hay
+servidores con la lista de jugadores oculta. La API REST está en `/docs` (Swagger).
 
 | Método | Ruta | Descripción |
 |---|---|---|
+| GET | `/api/players/search?names=a,b&partial=&history=` | Varios jugadores a la vez (separados por comas) |
 | GET | `/api/players/{nombre}?partial=&history=` | Historial de un jugador (nombre o UUID) |
 | GET | `/api/players?search=&limit=&offset=` | Lista de jugadores conocidos |
 | GET | `/api/servers` | Servidores y último estado |
@@ -193,6 +216,10 @@ lista de servidores con su estado y lista de jugadores. La API REST está en `/d
 | GET | `/api/stats` | Resumen global |
 | POST | `/api/scan` | Lanza un ciclo de escaneo bajo demanda |
 | GET | `/api/health` | Estado del servicio |
+
+`/api/players/search` devuelve `queries`, `found`, `found_players`, `not_found`, `online_players`
+(jugadores conectados ahora y en qué servidores), `hidden_servers` (servidores que ocultan la lista)
+y `results` (una entrada `{query, found, online_now, players}` por término, en el orden pedido).
 
 > Para exponerlo fuera de tu máquina usa `--host 0.0.0.0` con cuidado (no hay autenticación).
 
@@ -233,6 +260,8 @@ Reglas de actualización:
 - Si desaparece y vuelve más tarde (o entre medias hubo un escaneo fallido, una lista oculta, o un
   hueco de más de 1 h / 5 intervalos), se **abre una fila nueva** = nueva visita. Así el historial
   distingue visitas y `mctracker find --history` muestra cada sesión con su duración.
+- `mctracker find A,B` busca en la base de datos local (los jugadores que ya haya visto en tus
+  servidores monitorizados); no consulta servidores nuevos en ese momento: para eso está `scan`.
 - Los servidores que ocultan la lista (`sample` ausente/vacío con `players.online > 0`) se marcan
   con `sample_hidden = 1` y **no tocan** los avistamientos; sí actualizan `players_online/max`.
 - Un `sample` con nombres con códigos de color `§`, UUID nulo/inválido o entradas raras se filtra
