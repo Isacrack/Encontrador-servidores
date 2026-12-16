@@ -1,10 +1,13 @@
 # mctracker — Encontrador de servidores y jugadores de Minecraft
 
-**Versión 0.3.0** · Python 3.11+ · SQLite · CLI + API/Web local
+**Versión 0.4.0** · Python 3.11+ · SQLite · CLI + API/Web local
 
-**Novedades en 0.3.0**: búsqueda de **varios jugadores a la vez** (`mctracker find A B`,
-`mctracker find A,B`, `/api/players/search`) con estado "conectado ahora", duración total, visitas y
-aviso de servidores con la lista de jugadores oculta.
+**Novedades en 0.4.0**: **página web en GitHub Pages** (<https://isacrack.github.io/mctracker/>)
+autocontenida y «súper organizada», con **explicación fácil para alguien de 10 años**, guía paso a
+paso, comandos, API, sección técnica y FAQ; `scripts/check_docs.py` + hook + workflow `pages.yml`
+que mantienen la web sincronizada con la versión. Además: búsqueda de **varios jugadores a la vez**
+(`mctracker find A B`, `mctracker find A,B`, `/api/players/search`) con estado "conectado ahora",
+duración total, visitas y aviso de servidores con la lista de jugadores oculta.
 
 🌐 **Página web (GitHub Pages)**: <https://isacrack.github.io/mctracker/> — incluye la explicación
 fácil para alguien de 10 años, guía paso a paso, comandos, API y FAQ.
@@ -109,7 +112,7 @@ Si prefieres no instalar el paquete, todos los comandos funcionan igual con
 Comprobar que todo está bien:
 
 ```bash
-mctracker --version                  # mctracker 0.3.0
+mctracker --version                  # mctracker 0.4.0
 mctracker --help
 ```
 
@@ -347,7 +350,7 @@ La fuente de verdad es `__version__` en `mctracker/__init__.py`; el README (lín
 (el hook de `.githooks/pre-commit` también ejecuta `scripts/check_docs.py --fix`):
 
 ```bash
-python scripts/sync_version.py --bump patch    # 0.3.0 -> 0.3.1 (o minor / major)
+python scripts/sync_version.py --bump patch    # sube el último número de la versión (o minor / major)
 python scripts/sync_version.py --set 1.0.0     # fija una versión concreta
 python scripts/sync_version.py                 # solo sincroniza README y pyproject con el paquete
 python scripts/sync_version.py --check         # comprueba que todo coincide (sale con 1 si no)
