@@ -392,7 +392,8 @@ esquema SQLite, robustez, versiones, tests), FAQ y el consejo práctico.
 - Fuente: `docs/index.html`. Para verla en local: abre el archivo en el navegador o
   `python -m http.server -d docs 8000`.
 - Se publica sola al hacer push a `main` con `.github/workflows/pages.yml`
-  (**Settings → Pages → Source: GitHub Actions** debe estar seleccionado una vez en el repo).
+  (**Settings → Pages → Source: GitHub Actions** debe estar seleccionado una vez en el repo; hasta
+  entonces el workflow no falla: avisa con un ⚠️ y un resumen indicando ese paso).
 - La versión de la página se mantiene sincronizada con `scripts/sync_version.py` y se valida con
   `python scripts/check_docs.py`.
 
