@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mctracker — Encuentra a tus amigos en servidores de Minecraft</title>
+<meta name="description" content="mctracker: mira qué jugadores hay en tus servidores de Minecraft Java, guarda el historial en tu ordenador y búscalos cuando quieras. Con explicación fácil para peques y guía para mayores.">
+<style>
+  :root {
+    --bg: #0f1117;
+    --bg-2: #12151d;
+    --panel: #171a23;
+    --panel-2: #1f2430;
+    --border: #2a3040;
+    --text: #e6e9ef;
+    --muted: #98a2b8;
+    --accent: #4ade80;
+    --accent-2: #38bdf8;
+    --accent-3: #a78bfa;
+    --danger: #f87171;
+    --warn: #fbbf24;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent-2); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre, kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  code { background: var(--panel-2); padding: 1px 6px; border-radius: 6px; font-size: .92em; }
+  pre {
+    background: var(--bg-2); border: 1px solid var(--border); border-radius: 12px;
+    padding: 14px 16px; overflow-x: auto; font-size: 13.5px; line-height: 1.55; margin: 10px 0;
+  }
+  pre code { background: transparent; padding: 0; }
+  h1, h2, h3 { line-height: 1.2; letter-spacing: -.01em; }
+  h2 { font-size: 26px; margin: 0 0 6px; }
+  h3 { font-size: 18px; margin: 22px 0 8px; }
+  p { margin: 8px 0; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 22px; }
+
+  /* --- barra superior --- */
+  .topbar {
+    position: sticky; top: 0; z-index: 20; backdrop-filter: blur(10px);
+    background: rgba(15, 17, 23, .82); border-bottom: 1px solid var(--border);
+  }
+  .topbar .wrap { display: flex; align-items: center; gap: 16px; height: 56px; }
+  .brand { font-weight: 750; font-size: 17px; color: var(--text); letter-spacing: .2px; }
+  .brand span { color: var(--accent); }
+  .topnav { margin-left: auto; display: flex; gap: 4px; flex-wrap: wrap; }
+  .topnav a {
+    color: var(--muted); font-size: 13.5px; padding: 6px 10px; border-radius: 8px;
+  }
+  .topnav a:hover { color: var(--text); background: var(--panel); text-decoration: none; }
+  .topnav a.active { color: var(--text); background: var(--panel-2); }
+  @media (max-width: 760px) { .topnav { display: none; } }
+
+  /* --- portada --- */
+ .hero { padding: 56px 0 30px; }
+  .hero .kicker {
+    display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted);
+    border: 1px solid var(--border); background: var(--panel); padding: 5px 12px; border-radius: 999px;
+  }
+  .hero h1 { font-size: clamp(30px, 5vw, 46px); margin: 14px 0 10px; }
+  .hero h1 em { font-style: normal; color: var(--accent); }
+  .hero p.lead { font-size: 18px; color: var(--muted); max-width: 760px; margin: 0 0 18px; }
+  .cta { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; padding: 11px 16px; border-radius: 10px;
+    font-weight: 650; font-size: 14.5px; border: 1px solid transparent;
+  }
+  .btn.primary { background: var(--accent); color: #06210f; }
+  .btn.primary:hover { text-decoration: none; filter: brightness(1.06); }
+  .btn.ghost { background: var(--panel); color: var(--text); border-color: var(--border); }
+  .btn.ghost:hover { background: var(--panel-2); text-decoration: none; }
+  .hero-grid { display: grid; grid-template-columns: 1.1fr .9fr; gap: 22px; align-items: center; margin-top: 26px; }
+  @media (max-width: 860px) { .hero-grid { grid-template-columns: 1fr; } }
+
+  .terminal {
+    background: #0b0e14; border: 1px solid var(--border); border-radius: var(--radius);
+    overflow: hidden; box-shadow: 0 18px 50px rgba(0,0,0,.35);
+  }
+  .terminal .bar { display: flex; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border); background: #0e121b; }
+  .terminal .dot { width: 11px; height: 11px; border-radius: 50%; background: #2c3446; }
+  .terminal .dot.r { background: #f87171a0; } .terminal .dot.y { background: #fbbf24a0; } .terminal .dot.g { background: #4ade80a0; }
+  .terminal pre { margin: 0; border: 0; border-radius: 0; background: transparent; font-size: 13px; }
+  .c-green { color: var(--accent); } .c-blue { color: var(--accent-2); } .c-dim { color: var(--muted); } .c-yel { color: var(--warn); }
+
+  /* --- secciones --- */
+  section { padding: 34px 0; scroll-margin-top: 70px; }
+  section + section { border-top: 1px solid var(--border); }
+  .section-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+  .section-head .num {
+    font-size: 12px; font-weight: 700; letter-spacing: .12em; color: var(--accent-2);
+    border: 1px solid var(--border); background: var(--panel); border-radius: 8px; padding: 2px 8px;
+  }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .grid { display: grid; gap: 14px; }
+  .grid.c2 { grid-template-columns: repeat(2, 1fr); }
+  .grid.c3 { grid-template-columns: repeat(3, 1fr); }
+  @media (max-width: 880px) { .grid.c3 { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 640px) { .grid.c2, .grid.c3 { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 18px;
+  }
+  .card h3 { margin: 0 0 6px; }
+  .card p { margin: 4px 0; color: var(--muted); }
+  .card .big { font-size: 30px; line-height: 1; margin-bottom: 8px; }
+  .card.kid { background: linear-gradient(180deg, #19211d 0%, var(--panel) 70%); border-color: #2a4034; }
+  .card.kid p { color: #c9d6cd; }
+  .card.kid h3 { color: var(--accent); }
+  .pill {
+    display: inline-block; font-size: 12px; font-weight: 650; padding: 2px 9px; border-radius: 999px;
+    background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); margin: 0 4px 4px 0;
+  }
+  .pill.g { color: var(--accent); background: rgba(74,222,128,.12); border-color: #2a4034; }
+  .pill.b { color: var(--accent-2); background: rgba(56,189,248,.12); border-color: #24435a; }
+  .pill.y { color: var(--warn); background: rgba(251,191,36,.12); border-color: #4a3f24; }
+  .pill.p { color: var(--accent-3); background: rgba(167,139,250,.12); border-color: #3a315a; }
+
+  .steps { counter-reset: step; display: grid; gap: 12px; }
+  .step {
+    counter-increment: step; position: relative; background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px 16px 14px 58px;
+  }
+  .step::before {
+    content: counter(step); position: absolute; left: 16px; top: 14px; width: 28px; height: 28px;
+    border-radius: 50%; background: var(--accent-2); color: #06111c; font-weight: 800; font-size: 14px;
+    display: grid; place-items: center;
+  }
+  .step h3 { margin: 0 0 4px; font-size: 16px; }
+  .step p { margin: 4px 0; color: var(--muted); }
+  .step pre { margin: 8px 0 2px; }
+
+  .note {
+    background: rgba(56,189,248,.07); border: 1px solid #24435a; border-radius: 12px; padding: 12px 14px;
+    color: #cfe6f5; font-size: 14.5px;
+  }
+  .note.warn { background: rgba(251,191,36,.08); border-color: #4a3f24; color: #f3e3bd; }
+  .note.kid { background: rgba(74,222,128,.08); border-color: #2a4034; color: #c9d6cd; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; margin: 10px 0; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+  tr:last-child td { border-bottom: 0; }
+  .table-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 14px; }
+
+  details { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 0 16px; margin: 8px 0; }
+  details summary { cursor: pointer; padding: 13px 0; font-weight: 600; list-style: none; display: flex; align-items: center; gap: 8px; }
+  details summary::-webkit-details-marker { display: none; }
+  details summary::before { content: "＋"; color: var(--accent-2); font-weight: 700; }
+  details[open] summary::before { content: "－"; }
+  details .body { padding: 0 0 14px; color: var(--muted); }
+
+  .flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+  @media (max-width: 820px) { .flow { grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width: 480px) { .flow { grid-template-columns: 1fr; } }
+  .flow .f {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; position: relative;
+  }
+  .flow .f .n { color: var(--accent-2); font-weight: 800; font-size: 12px; letter-spacing: .1em; }
+  .flow .f strong { display: block; margin: 4px 0 4px; }
+  .flow .f span { color: var(--muted); font-size: 14px; }
+
+  footer { border-top: 1px solid var(--border); padding: 26px 0 44px; color: var(--muted); font-size: 14px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; }
+  .to-top { position: fixed; right: 18px; bottom: 18px; background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 999px; padding: 9px 14px; font-size: 13px; }
+  .to-top:hover { text-decoration: none; background: var(--panel); }
+  @media print { .topbar, .to-top { display: none; } body { background: #fff; color: #000; } }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap">
+    <div class="brand">mc<span>tracker</span></div>
+    <nav class="topnav" aria-label="Secciones">
+      <a href="#facil">Explicación fácil</a>
+      <a href="#como-funciona">Cómo funciona</a>
+      <a href="#empezar">Empezar</a>
+      <a href="#comandos">Comandos</a>
+      <a href="#web">Web</a>
+      <a href="#mayores">Para mayores</a>
+      <a href="#ayuda">Ayuda</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<!-- ================= PORTADA ================= -->
+<div class="hero wrap" id="inicio">
+  <span class="kicker">🧭 v0.3.0 · Python 3.11+ · SQLite · CLI + Web local</span>
+  <h1>¿En qué servidor está jugando <em>Bobycraft</em>?</h1>
+  <p class="lead">
+    <strong>mctracker</strong> vigila los servidores de Minecraft Java que tú elijas, apunta en una libreta
+    (en tu propio ordenador) quién está conectado en cada momento y te deja buscar después el historial
+    de cualquier jugador: dónde ha estado, cuándo llegó, cuándo se le vio por última vez y si está
+    <strong>ahora mismo</strong> dentro de algún servidor.
+  </p>
+  <div class="cta">
+    <a class="btn primary" href="#empezar">🚀 Cómo empezar en 5 pasos</a>
+    <a class="btn ghost" href="#facil">🧒 Explicación para alguien de 10 años</a>
+    <a class="btn ghost" href="https://github.com/Isacrack/mctracker">📦 Código en GitHub</a>
+  </div>
+
+  <div class="hero-grid">
+    <div class="terminal" aria-label="Ejemplo de la terminal">
+      <div class="bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div>
+<pre><code><span class="c-dim">$</span> mctracker find Bobycraft, OtroJugador
+
+<span class="c-green">● Bobycraft</span>  <span class="c-dim">uuid: 069a79f4-…38aaf5</span>  <span class="c-green">● conectado ahora en 2 servidor(es)</span>
+  <span class="c-green">Conectado ahora en:</span> <span class="c-blue">Servidor B</span> · <span class="c-blue">Servidor A</span>
+  Primera vez: 2026-12-16 20:50 · Última vez: 2026-12-16 21:12
+  Duración total: 22 min · Visitas: 2 · Servidores: 2
+  <span class="c-dim">Servidor   Primera vez        Última vez         Duración  Visitas  Estado</span>
+  Servidor B  2026-12-16 21:05   2026-12-16 21:12   7 min      1        <span class="c-green">conectado ahora</span>
+  Servidor A  2026-12-16 20:50   2026-12-16 20:58   8 min      1        <span class="c-dim">—</span>
+
+<span class="c-blue">○ OtroJugador</span>  <span class="c-dim">○ no conectado ahora</span>
+  <span class="c-yel">No se ha encontrado a Nadie en la base de datos.</span></code></pre>
+    </div>
+    <div class="grid" style="gap:12px">
+      <div class="card"><p><span class="pill g">🟢 Conectado ahora</span> <span class="pill b">🔎 Busca por nombre o UUID</span> <span class="pill p">👥 Varios a la vez</span> <span class="pill y">🙈 Lista oculta</span></p>
+        <p>Una búsqueda te dice si está dentro, en qué servidores ha estado, primera y última vez, duración total y número de visitas.</p>
+      </div>
+      <div class="card"><p><strong>🔒 Todo es local.</strong> Los datos se guardan en <code>data/mctracker.db</code> en tu ordenador. Nada se sube a internet, no hay cuentas ni anuncios.</p></div>
+      <div class="card"><p><strong>🤝 Respeta a los jugadores.</strong> Solo usa información que los servidores publican. No entra a jugar ni rompe nada: llama a la puerta y lee el cartel.</p></div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= EXPLICACIÓN FÁCIL ================= -->
+<section id="facil">
+  <div class="wrap">
+    <div class="section-head"><span class="num">PARA PEQUES</span><h2>Explicación fácil (para alguien de 10 años)</h2></div>
+    <p class="sub">Si lo entiende un niño de 10 años, lo entiende cualquiera. 🧒✨</p>
+
+    <div class="grid c2">
+      <div class="card kid">
+        <div class="big">🏞️</div>
+        <h3>Minecraft es un montón de parques</h3>
+        <p>Cada <strong>servidor</strong> es un parque donde la gente entra a jugar. Hay muchísimos parques, y tú no puedes estar mirando todos a la vez…</p>
+      </div>
+      <div class="card kid">
+        <div class="big">🤖</div>
+        <h3>…pero mctracker sí</h3>
+        <p>Es como un <strong>robot</strong> que cada 2 minutos se asoma a todos los parques de tu lista y apunta en una <strong>libreta</strong> quién hay dentro.</p>
+      </div>
+      <div class="card kid">
+        <div class="big">📋</div>
+        <h3>Tu lista de parques</h3>
+        <p><code>servers.txt</code> es la lista donde escribes las direcciones de los parques que quieres vigilar. Como apuntar las direcciones de tus amigos.</p>
+      </div>
+      <div class="card kid">
+        <div class="big">💾</div>
+        <h3>La libreta</h3>
+        <p>La libreta es un archivo (<code>data/mctracker.db</code>) que está solo en tu ordenador. Escribe quién estaba, a qué hora y cuándo se le vio por última vez. Si la borras, empiezas de cero.</p>
+      </div>
+    </div>
+
+    <h3>¿Qué hace cada cosa? (en plan fácil)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Lo que escribes</th><th>Lo que pasa (fácil)</th></tr></thead>
+        <tbody>
+          <tr><td><code>mctracker scan --watch</code></td><td>🤖 Enciendes al robot. Cada 2 minutos mira todos los parques y escribe en la libreta quién hay dentro. Déjalo encendido y pulsa <kbd>Ctrl+C</kbd> para apagarlo.</td></tr>
+          <tr><td><code>mctracker find Bobycraft</code></td><td>🔎 Le preguntas al robot: «¿en qué parques has visto a Bobycraft y cuándo?». Te dice los sitios, la primera vez, la última vez y si está ahí <strong>ahora mismo</strong>.</td></tr>
+          <tr><td><code>mctracker find Bobycraft, OtroJugador</code></td><td>👥 Preguntar por varios amigos de una vez. También vale con espacios: <code>find Bobycraft OtroJugador</code>.</td></tr>
+          <tr><td><code>mctracker serve --port 8000</code></td><td>🌐 Abre una página web (en tu propio ordenador) con un buscador, para no tener que escribir comandos.</td></tr>
+          <tr><td><code>mctracker --help</code></td><td>🧭 Si te pierdes, pide ayuda. Te enseña todo lo que el robot sabe hacer.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Tres cosas que conviene saber</h3>
+    <div class="grid c3">
+      <div class="card kid">
+        <div class="big">🙈</div>
+        <h3>Algunos parques tapan el cartel</h3>
+        <p>Hay parques que <strong>no dejan ver la lista</strong> de quién está dentro. Salen como «lista oculta»: el robot sabe cuánta gente hay, pero no sus nombres. <strong>No es un fallo</strong>, es cosa del parque.</p>
+      </div>
+      <div class="card kid">
+        <div class="big">🚪</div>
+        <h3>Si el parque está cerrado</h3>
+        <p>El robot llama a la puerta, no contesta nadie y apunta «offline». En la siguiente ronda lo vuelve a intentar. Mañana puede estar abierto.</p>
+      </div>
+      <div class="card kid">
+        <div class="big">👋</div>
+        <h3>El robot no entra a jugar</h3>
+        <p>Solo llama a la puerta y lee el cartel de información del parque. Eso tiene un nombre raro: <em>Server List Ping</em>. Es lo mismo que hace tu Minecraft cuando abres la lista de servidores.</p>
+      </div>
+    </div>
+
+    <div class="note kid" style="margin-top:14px">
+      <strong>El truco para que funcione de verdad:</strong> deja el robot trabajando un buen rato
+      (<code>mctracker serve --port 8000 --scan --interval 120</code>). Cuanto más tiempo lleve mirando,
+      más historial tendrá la libreta… y más fácil será encontrar a alguien. 🕵️
+    </div>
+
+    <h3>El dibujo de lo que pasa</h3>
+    <div class="flow">
+      <div class="f"><div class="n">PASO 1</div><strong>📋 Tu lista</strong><span>Escribes en <code>servers.txt</code> los parques que quieres vigilar.</span></div>
+      <div class="f"><div class="n">PASO 2</div><strong>🤖 El robot</strong><span>Cada 2 min llama a cada parque y lee su cartel (quién hay dentro).</span></div>
+      <div class="f"><div class="n">PASO 3</div><strong>💾 La libreta</strong><span>Guarda en tu ordenador quién estaba y a qué hora.</span></div>
+      <div class="f"><div class="n">PASO 4</div><strong>🔎 Tú preguntas</strong><span><code>find Bobycraft</code> o la web: «¿dónde está o ha estado?».</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= CÓMO FUNCIONA ================= -->
+<section id="como-funciona">
+  <div class="wrap">
+    <div class="section-head"><span class="num">IDEA</span><h2>Cómo funciona, en tres frases</h2></div>
+    <p class="sub">Sin tecnicismos: esto es lo que hay debajo de la capota.</p>
+    <div class="grid c3">
+      <div class="card">
+        <div class="big">📡</div>
+        <h3>1. Pregunta a los servidores</h3>
+        <p>Usa el <strong>Server List Ping</strong> (el mismo protocolo que tu Minecraft al abrir la lista de servidores) para pedir estado, número de jugadores, versión, MOTD y la lista de jugadores visibles (<code>players.sample</code>).</p>
+      </div>
+      <div class="card">
+        <div class="big">🗃️</div>
+        <h3>2. Lo guarda en SQLite</h3>
+        <p>Tres tablas: <code>servers</code>, <code>players</code> y <code>sightings</code> (avistamientos: primera y última vez que se le vio en cada servidor). Si sigue ahí en el siguiente escaneo, actualiza la hora en vez de duplicar.</p>
+      </div>
+      <div class="card">
+        <div class="big">🔎</div>
+        <h3>3. Te deja buscar</h3>
+        <p>Por nombre, por UUID o varios a la vez, desde la terminal o desde la web local. Te dice si está conectado ahora, dónde ha estado, primera y última vez, duración y visitas.</p>
+      </div>
+    </div>
+    <div class="note" style="margin-top:14px">
+      <strong>¿Y si el servidor oculta la lista?</strong> Algunos servidores (sobre todo los muy grandes) no publican los nombres o los cambian por publicidad.
+      mctracker lo detecta, lo marca como <em>lista oculta</em> y sigue apuntando cuánta gente hay. En esos servidores no se puede confirmar quién está dentro.
+    </div>
+  </div>
+</section>
+
+<!-- ================= EMPEZAR ================= -->
+<section id="empezar">
+  <div class="wrap">
+    <div class="section-head"><span class="num">GUÍA</span><h2>Empezar en 5 pasos</h2></div>
+    <p class="sub">Necesitas <strong>Python 3.11 o superior</strong>. En Linux, macOS o Windows (PowerShell).</p>
+
+    <div class="steps">
+      <div class="step">
+        <h3>Descarga el proyecto</h3>
+        <p>Clona el repositorio y entra en la carpeta:</p>
+        <pre><code>git clone https://github.com/Isacrack/mctracker.git
+cd mctracker</code></pre>
+      </div>
+      <div class="step">
+        <h3>Prepara el entorno e instala</h3>
+        <p>Un entorno virtual es una cajita aislada para las librerías del proyecto:</p>
+        <pre><code>python3 -m venv .venv
+source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+pip install -e .</code></pre>
+        <p>Comprueba que funciona: <code>mctracker --version</code> → debe decir <code>mctracker 0.3.0</code>.</p>
+      </div>
+      <div class="step">
+        <h3>Prepara tu lista de servidores</h3>
+        <p>Ejecuta <code>mctracker init</code> (crea <code>data/</code> y un <code>servers.txt</code> de ejemplo) y edita <code>servers.txt</code> con tus servidores, uno por línea:</p>
+        <pre><code>mc.hypixel.net                  # dominio, puerto 25565
+play.ejemplo.net:25570          # puerto personalizado
+Mi Servidor | 10.0.0.20:25570   # etiqueta | dirección
+127.0.0.1:25565 | Mi server     # dirección | etiqueta
+# las líneas con # al principio se ignoran</code></pre>
+      </div>
+      <div class="step">
+        <h3>Enciende el robot</h3>
+        <p>Un escaneo suelto, o en modo vigilancia (cada 2 minutos, hasta <kbd>Ctrl+C</kbd>):</p>
+        <pre><code>mctracker scan              # una vez
+mctracker scan --watch      # cada 2 minutos
+mctracker scan --watch --interval 120 --concurrency 5</code></pre>
+        <p><code>--concurrency</code> controla cuántos servidores mira a la vez (5 es un buen número para una conexión de casa).</p>
+      </div>
+      <div class="step">
+        <h3>Busca a tus amigos</h3>
+        <p>Cuando ya haya hecho algún escaneo, pregunta:</p>
+        <pre><code>mctracker find Bobycraft
+mctracker find Bobycraft, OtroJugador
+mctracker find bob --partial --history</code></pre>
+        <p>O abre la web local: <code>mctracker serve --port 8000 --scan --interval 120</code> y entra en <a href="http://127.0.0.1:8000">http://127.0.0.1:8000</a>.</p>
+      </div>
+    </div>
+
+    <div class="note warn" style="margin-top:14px">
+      <strong>Sin instalar nada:</strong> si no quieres hacer <code>pip install -e .</code>, todos los comandos funcionan igual con
+      <code>python -m mctracker …</code> desde la raíz del proyecto (por ejemplo <code>python -m mctracker scan</code>).
+    </div>
+  </div>
+</section>
+
+<!-- ================= COMANDOS ================= -->
+<section id="comandos">
+  <div class="wrap">
+    <div class="section-head"><span class="num">REFERENCIA</span><h2>Comandos y opciones</h2></div>
+    <p class="sub">Todos aceptan <code>--json</code>. Las fechas salen en hora local; añade <code>--utc</code> para verlas en UTC.</p>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Comando</th><th>Qué hace</th></tr></thead>
+        <tbody>
+          <tr><td><code>mctracker init</code></td><td>Crea la base de datos, la carpeta <code>data/</code> y un <code>servers.txt</code> de ejemplo.</td></tr>
+          <tr><td><code>mctracker scan</code></td><td>Escanea <code>servers.txt</code> una vez. Con <code>--watch</code> repite cada <code>--interval</code> segundos (por defecto 120). <code>--cycles N</code> limita el número de rondas. <code>--once</code>, <code>--quiet</code>, <code>--json</code>.</td></tr>
+          <tr><td><code>mctracker find JUGADOR…</code></td><td>Busca uno o varios jugadores (separados por espacios o comas). <code>--partial</code> (coincidencia parcial), <code>--history</code> (sesiones), <code>--json</code>, <code>--utc</code>.</td></tr>
+          <tr><td><code>mctracker servers</code></td><td>Servidores registrados y su último estado conocido (online/offline, jugadores, versión, último escaneo).</td></tr>
+          <tr><td><code>mctracker players</code></td><td>Jugadores conocidos por la base de datos (<code>--search</code>, <code>--limit</code>).</td></tr>
+          <tr><td><code>mctracker server DIRECCIÓN</code></td><td>Jugadores vistos en un servidor concreto, con primera/última visita y visitas.</td></tr>
+          <tr><td><code>mctracker stats</code></td><td>Resumen: servidores, jugadores únicos, avistamientos, último escaneo.</td></tr>
+          <tr><td><code>mctracker check HOST[:PUERTO]</code></td><td>Consulta puntual de un servidor suelto, sin tocar <code>servers.txt</code>. Con <code>--save</code> lo guarda en la base de datos.</td></tr>
+          <tr><td><code>mctracker serve</code></td><td>Arranca la API/Web local (FastAPI + Uvicorn). <code>--host</code>, <code>--port</code>, <code>--scan</code>, <code>--interval</code>.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Opciones globales (van antes o después del subcomando)</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Opción</th><th>Variable de entorno</th><th>Por defecto</th><th>Para qué sirve</th></tr></thead>
+        <tbody>
+          <tr><td><code>--db RUTA</code></td><td><code>MCTRACKER_DB</code></td><td><code>data/mctracker.db</code></td><td>Dónde está la libreta (base de datos SQLite).</td></tr>
+          <tr><td><code>--servers RUTA</code></td><td><code>MCTRACKER_SERVERS</code></td><td><code>servers.txt</code></td><td>Tu lista de servidores.</td></tr>
+          <tr><td><code>--timeout SEG</code></td><td><code>MCTRACKER_TIMEOUT</code></td><td><code>5</code></td><td>Tiempo máximo por servidor (DNS + conexión + respuesta).</td></tr>
+          <tr><td><code>--concurrency N</code></td><td><code>MCTRACKER_CONCURRENCY</code></td><td><code>5</code></td><td>Cuántos servidores se consultan a la vez. Bájalo si tu internet es lento.</td></tr>
+          <tr><td><code>--interval SEG</code></td><td><code>MCTRACKER_INTERVAL</code></td><td><code>120</code></td><td>Cada cuánto escanea en modo <code>--watch</code> / <code>serve --scan</code>.</td></tr>
+          <tr><td><code>--utc</code></td><td>—</td><td>hora local</td><td>Muestra las fechas en UTC.</td></tr>
+          <tr><td>—</td><td><code>MCTRACKER_SRV</code></td><td><code>1</code></td><td>Con <code>0</code> se desactiva la consulta de registros SRV (<code>_minecraft._tcp</code>).</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>La salida de <code>find</code>, explicada</h3>
+<pre><code><span class="c-green">● conectado ahora en 2 servidor(es)</span>   → está jugando AHORA en 2 de tus servidores
+<span class="c-blue">Conectado ahora en:</span> Servidor B · Servidor A  → en cuáles exactamente
+Primera vez visto / Última vez           → cuándo se le vio por primera y última vez
+Duración total · Visitas · Servidores    → tiempo acumulado, nº de visitas y nº de servidores
+<span class="c-green">conectado ahora</span> / <span class="c-dim">—</span>                          → estado en cada servidor de la tabla
+<span class="c-yel">No se ha encontrado a X</span>                  → ese nombre no está en la libreta (prueba --partial)
+<span class="c-yel">Aviso: N servidor(es) ocultan la lista</span>  → en esos no se puede confirmar quién está dentro</code></pre>
+
+    <h3>Ejemplos de búsqueda</h3>
+<pre><code>mctracker find Bobycraft                  # un jugador
+mctracker find Bobycraft OtroJugador      # varios, separados por espacios
+mctracker find Bobycraft,OtroJugador      # varios, separados por comas
+mctracker find bob --partial              # cualquiera cuyo nombre contenga "bob"
+mctracker find Bobycraft --history        # añade cada visita individual (sesiones)
+mctracker find 069a79f4-44e9-4726-a5be-fca90e38aaf5   # por UUID
+mctracker find Bobycraft,Nadie --json     # JSON: una entrada por término buscado</code></pre>
+    <div class="note">
+      <strong>Formato JSON:</strong> con un solo término devuelve una lista plana de jugadores (compatible con versiones anteriores);
+      con varios, una lista de entradas <code>{"query", "found", "online_now", "players": […]}</code> en el orden pedido, incluidas las no encontradas.
+      Cada jugador incluye <code>online_now</code>, <code>online_servers</code>, <code>servers_count</code>, <code>visits</code>, <code>total_seconds</code> y <code>sightings</code>.
+    </div>
+  </div>
+</section>
+
+<!-- ================= WEB ================= -->
+<section id="web">
+  <div class="wrap">
+    <div class="section-head"><span class="num">WEB</span><h2>La web local y la API</h2></div>
+    <p class="sub">Sin instalar nada más: la web viene dentro y se sirve desde tu ordenador.</p>
+
+<pre><code>mctracker serve --port 8000                    # solo consultar (la BD ya tiene datos de algún scan)
+mctracker serve --port 8000 --scan --interval 120   # además escanea en segundo plano</code></pre>
+    <p>Abre <a href="http://127.0.0.1:8000">http://127.0.0.1:8000</a>. Tiene tres pestañas: <strong>Buscar jugador</strong> (escribe uno o varios separados por comas, p. ej. <code>Bobycraft, Jugador2</code>), <strong>Servidores</strong> y <strong>Jugadores</strong>. Con varios términos muestra un resumen (buscados / encontrados / conectados ahora / no encontrados) y los resultados agrupados por jugador y servidor.</p>
+
+    <h3>Endpoints de la API</h3>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Método</th><th>Ruta</th><th>Qué devuelve</th></tr></thead>
+        <tbody>
+          <tr><td><span class="pill g">GET</span></td><td><code>/api/players/search?names=a,b&amp;partial=&amp;history=</code></td><td>Varios jugadores a la vez (separados por comas): <code>queries</code>, <code>found_players</code>, <code>not_found</code>, <code>online_players</code>, <code>hidden_servers</code>, <code>results</code>.</td></tr>
+          <tr><td><span class="pill g">GET</span></td><td><code>/api/players/{nombre}?partial=&amp;history=</code></td><td>Historial de un jugador (nombre o UUID). 404 si no está.</td></tr>
+          <tr><td><span class="pill g">GET</span></td><td><code>/api/players?search=&amp;limit=&amp;offset=</code></td><td>Lista de jugadores conocidos.</td></tr>
+          <tr><td><span class="pill g">GET</span></td><td><code>/api/servers</code></td><td>Servidores registrados y su último estado.</td></tr>
+          <tr><td><span class="pill g">GET</span></td><td><code>/api/servers/{address}/players</code></td><td>Jugadores vistos en un servidor concreto.</td></tr>
+          <tr><td><span class="pill g">GET</span></td><td><code>/api/stats</code></td><td>Resumen global (servidores, jugadores, avistamientos, último escaneo).</td></tr>
+          <tr><td><span class="pill b">POST</span></td><td><code>/api/scan</code></td><td>Lanza un ciclo de escaneo bajo demanda.</td></tr>
+          <tr><td><span class="pill g">GET</span></td><td><code>/api/health</code></td><td>Estado del servicio y versión.</td></tr>
+        </tbody>
+      </table>
+    </div>
+<pre><code>curl 'http://127.0.0.1:8000/api/players/search?names=Bobycraft,Jugador2&amp;history=true'
+curl 'http://127.0.0.1:8000/api/players/Bobycraft?partial=false'
+curl -X POST 'http://127.0.0.1:8000/api/scan'</code></pre>
+    <div class="note warn">
+      La web/API no tiene autenticación: es para tu ordenador. Si la expones con <code>--host 0.0.0.0</code>,
+      hazlo solo en una red de confianza.
+    </div>
+  </div>
+</section>
+
+<!-- ================= PARA MAYORES ================= -->
+<section id="mayores">
+  <div class="wrap">
+    <div class="section-head"><span class="num">TÉCNICO</span><h2>Para mayores: arquitectura, datos y detalles</h2></div>
+    <p class="sub">Todo lo que hay debajo, para quien quiera entenderlo o modificarlo.</p>
+
+    <div class="grid c2">
+      <div class="card">
+        <h3>🧱 Estructura del proyecto</h3>
+<pre style="margin-top:8px"><code>mctracker/
+├── mctracker/
+│   ├── cli.py            # CLI (Typer + Rich): scan, find, servers…
+│   ├── config.py         # Settings (CLI &gt; MCTRACKER_* &gt; defectos)
+│   ├── models.py         # dataclasses compartidas
+│   ├── servers_file.py   # parser de servers.txt
+│   ├── normalize.py      # limpieza de nombres/UUID y samples
+│   ├── slp_raw.py        # cliente SLP propio (asyncio)
+│   ├── checker.py        # DNS/SRV, mcstatus + fallback, errores
+│   ├── database.py       # SQLite (aiosqlite)
+│   ├── scanner.py        # ciclo de escaneo y modo --watch
+│   ├── formatting.py     # fechas/duraciones legibles
+│   └── web/              # app.py (FastAPI) + static/index.html
+├── scripts/sync_version.py
+├── .githooks/pre-commit
+├── tests/                # pytest con servidores SLP falsos locales
+├── servers.txt · requirements.txt · pyproject.toml
+└── README.md</code></pre>
+      </div>
+      <div class="card">
+        <h3>🗃️ Esquema SQLite</h3>
+<pre style="margin-top:8px"><code>servers(id, address UNIQUE, host, port, label,
+        first_seen_at, last_scan_at, last_online,
+        last_error, players_online, players_max,
+        version, motd, latency_ms,
+        last_sample_at, sample_hidden)
+
+players(id, name, name_key UNIQUE, uuid,
+        first_seen, last_seen)
+
+sightings(id, player_id, server_id,
+          first_seen, last_seen)</code></pre>
+        <p style="margin-top:8px">Fechas = enteros Unix (s, UTC). Una fila de <code>sightings</code> por <strong>visita</strong>; si el jugador sigue en el servidor en escaneos consecutivos se actualiza <code>last_seen</code>. Si se va y vuelve (o hubo un fallo, lista oculta o un hueco &gt; 1 h / 5 intervalos) se abre una visita nueva.</p>
+      </div>
+    </div>
+
+    <h3>Robustez y límites</h3>
+    <div class="grid c3">
+      <div class="card"><h3>⏱️ Timeout único</h3><p>Un <em>deadline</em> por servidor (DNS + conexión + respuesta). La resolución DNS va con <code>dnspython</code> asíncrono y acotada: un dominio inexistente falla como <code>dns</code> en décimas de segundo, sin colgarse en <code>getaddrinfo</code>.</p></div>
+      <div class="card"><h3>🚦 Concurrencia</h3><p>Semáforo <code>asyncio</code> con <code>--concurrency</code> workers: nunca se abren más conexiones que ese límite.</p></div>
+      <div class="card"><h3>🧭 SRV</h3><p>Si el host no lleva puerto explícito y existe <code>_minecraft._tcp.&lt;host&gt;</code>, se conecta al destino del SRV enviando el nombre original en el handshake, como el cliente de Minecraft.</p></div>
+      <div class="card"><h3>🧰 Dos clientes SLP</h3><p><code>mcstatus</code> (principal) y un cliente propio en <code>slp_raw.py</code> como alternativa si la respuesta es atípica o hay redirección SRV/DNS. Las muestras con basura (<code>§</code>, UUID nulo) se filtran en <code>normalize.py</code>.</p></div>
+      <div class="card"><h3>🧯 Errores clasificados</h3><p><code>timeout</code>, <code>refused</code>, <code>reset</code>, <code>closed</code> (cerró sin responder al SLP), <code>dns</code>, <code>protocol</code>, <code>unknown</code>. Un fallo nunca detiene el escaneo ni la web.</p></div>
+      <div class="card"><h3>🔎 Búsquedas</h3><p>Sin distinguir mayúsculas, por nombre exacto, parcial (<code>--partial</code>) o UUID; los comodines <code>%</code>/<code>_</code> se escapan. El «conectado ahora» caduca a los 30 min sin escaneo.</p></div>
+    </div>
+
+    <h3>Versión siempre sincronizada</h3>
+    <p>La fuente de verdad es <code>__version__</code> en <code>mctracker/__init__.py</code>; <code>pyproject.toml</code> y este README se actualizan con un comando. El hook de git y un test lo comprueban.</p>
+<pre><code>python scripts/sync_version.py --bump patch    # 0.3.0 → 0.3.1 (o minor / major)
+python scripts/sync_version.py --set 1.0.0     # fija una versión concreta
+python scripts/sync_version.py --check         # comprueba que todo coincide (sale con 1 si no)
+git config core.hooksPath .githooks            # activa el hook una vez por clon</code></pre>
+
+    <h3>Tests</h3>
+<pre><code>pip install pytest pytest-asyncio httpx
+pytest -q        # levantan servidores SLP falsos en 127.0.0.1, sin internet</code></pre>
+    <p>La suite cubre: parser de <code>servers.txt</code>, normalización, protocolo SLP (VarInt, JSON, timeouts, basura, lista oculta), base de datos (actualización sin duplicar, visitas, huecos, UUID/nombre, concurrencia), escáner, CLI/API y la sincronización de versión.</p>
+  </div>
+</section>
+
+<!-- ================= AYUDA ================= -->
+<section id="ayuda">
+  <div class="wrap">
+    <div class="section-head"><span class="num">FAQ</span><h2>Problemas frecuentes y ayuda</h2></div>
+    <p class="sub">Lo que suele pasar cuando algo «no funciona» (casi siempre tiene explicación).</p>
+
+    <details>
+      <summary>No aparecen jugadores de Hypixel, CubeCraft u otros servidores grandes</summary>
+      <div class="body">Esos servidores <strong>ocultan la lista de jugadores</strong> (<code>players.sample</code> vacío o ausente, a veces con publicidad).
+      mctracker lo detecta, lo marca como <em>lista oculta</em> y sigue guardando <code>players_online</code>. No es un fallo tuyo:
+      en ellos no se puede saber quién está dentro con este método. Los servidores vanilla y las comunidades pequeñas/medianas sí suelen mostrar la lista.</div>
+    </details>
+    <details>
+      <summary>Un servidor sale como «sin respuesta SLP» u «offline»</summary>
+      <div class="body">«Sin respuesta SLP» = aceptó la conexión pero la cerró sin contestar (firewall o anti-bot delante).
+      «Offline» = no contesta o rechaza el puerto. Se reintenta en la siguiente ronda. Algunos servidores simplemente no permiten SLP desde tu red.</div>
+    </details>
+    <details>
+      <summary>«No existe la base de datos»</summary>
+      <div class="body">Ejecuta antes <code>mctracker scan</code> (o <code>mctracker init</code>). La libreta se crea en el primer escaneo.</div>
+    </details>
+    <details>
+      <summary>He encontrado un jugador pero su nombre ya no aparece</summary>
+      <div class="body">Los nombres se guardan tal cual los publica el servidor. Si un jugador cambia de nombre, su UUID (si el servidor lo da) permite reconocerlo; si el servidor no da UUID, se identifica por nombre. Prueba <code>--partial</code> para nombres que contengan ese texto.</div>
+    </details>
+    <details>
+      <summary>Quiero empezar de cero</summary>
+      <div class="body">Borra <code>data/mctracker.db*</code> (y los ficheros <code>-wal</code>/<code>-shm</code>) y vuelve a escanear.</div>
+    </details>
+    <details>
+      <summary>¿Es legal / respeta la privacidad?</summary>
+      <div class="body">mctracker solo lee la información que los servidores publican abiertamente (la misma que ves en tu lista de servidores de Minecraft) y la guarda en tu ordenador. No entra a los servidores, no usa cuentas, no manda datos a internet. Úsalo con respeto y sentido común.</div>
+    </details>
+    <details>
+      <summary>Windows: «python3 no se reconoce»</summary>
+      <div class="body">En Windows usa <code>python</code> o <code>py -3.11</code> en lugar de <code>python3</code>; el resto de comandos es igual.</div>
+    </details>
+    <details>
+      <summary>¿Quiero ver el código, los issues o el README completo?</summary>
+      <div class="body">Todo está en <a href="https://github.com/Isacrack/mctracker">github.com/Isacrack/mctracker</a> — el README del repositorio tiene la guía paso a paso completa, la tabla de configuración, el esquema SQL y los ejemplos.</div>
+    </details>
+
+    <h3>El consejo práctico, en una línea</h3>
+    <div class="note kid">
+      Mete en <code>servers.txt</code> todos los servidores pequeños/medianos donde juegue tu grupo y deja
+      <code>mctracker serve --port 8000 --scan --interval 120</code> corriendo: cuantos más sitios y más tiempo, más cobertura tendrás.
+      Ajusta <code>--concurrency</code> para no saturar tu red y recuerda que los servidores con «lista oculta» no dejan confirmar quién está dentro.
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <strong>mctracker</strong> · v0.3.0 · Python 3.11+ · SQLite · CLI + API/Web local · <a href="https://github.com/Isacrack/mctracker">GitHub</a>
+    </div>
+    <div>Hecho con 🧩 para que encontrar a tus amigos sea fácil.</div>
+  </div>
+</footer>
+
+<a class="to-top" href="#inicio">↑ Arriba</a>
+
+<script>
+// Resalta en la barra superior la sección visible.
+(function () {
+  const links = Array.from(document.querySelectorAll('.topnav a'));
+  const sections = links.map((a) => document.querySelector(a.getAttribute('href'))).filter(Boolean);
+  if (!('IntersectionObserver' in window) || !sections.length) return;
+  const byId = new Map(links.map((a) => [a.getAttribute('href').slice(1), a]));
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      links.forEach((l) => l.classList.remove('active'));
+      const link = byId.get(entry.target.id);
+      if (link) link.classList.add('active');
+    }
+  }, { rootMargin: '-45% 0px -50% 0px', threshold: 0 });
+  sections.forEach((s) => observer.observe(s));
+})();
+</script>
+</body>
+</html>
