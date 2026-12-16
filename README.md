@@ -31,7 +31,7 @@ desde la terminal o desde una pequeña web local.
 ## 1. Estructura del proyecto
 
 ```
-Encontrador-servidores/
+mctracker/
 ├── mctracker/
 │   ├── __init__.py          # versión del paquete
 │   ├── __main__.py          # python -m mctracker
@@ -76,7 +76,8 @@ para instalar dependencias. En Linux/macOS:
 
 ```bash
 # 1) Clonar (si no lo tienes ya) y entrar en la carpeta
-cd Encontrador-servidores
+git clone https://github.com/Isacrack/mctracker.git
+cd mctracker
 
 # 2) Crear y activar un entorno virtual
 python3 -m venv .venv
@@ -339,3 +340,44 @@ datos (actualización sin duplicar, nuevas visitas, huecos, UUID/nombre, concurr
 - **"No existe la base de datos"**: ejecuta antes `mctracker scan` (o `mctracker init`).
 - **Windows**: si `python3` no existe usa `py -3.11`; el resto de comandos es igual.
 - **Quiero empezar de cero**: borra `data/mctracker.db*` (y vuelve a escanear).
+
+---
+
+## 8. Explicación fácil (para alguien de 10 años)
+
+Imagina que **Minecraft** es un montón de **parques** (servidores) donde la gente entra a jugar.
+Tú no puedes estar mirando todos los parques a la vez… pero **mctracker** sí: es como un robot
+que cada 2 minutos se asoma a todos los parques de tu lista y apunta en una libreta quién hay dentro.
+
+- 📋 **`servers.txt`** = tu lista de parques. Escribes ahí las direcciones de los servidores que
+  quieres vigilar (como si apuntaras las direcciones de tus amigos).
+- 🤖 **`mctracker scan --watch`** = el robot. Cada 2 minutos mira cada parque y apunta en la libreta
+  (la base de datos `data/mctracker.db`): quién está, a qué hora llegó y cuándo se le vio por última vez.
+- 🔎 **`mctracker find Bobycraft`** = preguntarle al robot: «¿en qué parques has visto a Bobycraft
+  y cuándo?». Te responde con los sitios, la primera vez, la última vez y si está ahí ahora mismo.
+- 👥 **`mctracker find Bobycraft, OtroJugador`** = preguntar por varios amigos de una vez.
+- 🌐 **`mctracker serve --port 8000`** = abrir una página web (en tu propio ordenador) con un buscador
+  para no tener que escribir comandos.
+- 💾 **La libreta (SQLite)** = un archivo en tu ordenador. Nadie más lo ve: no se sube a internet ni
+  manda tus datos a ningún sitio. Si borras la libreta, empiezas de cero.
+
+Cosas que conviene saber, explicadas fácil:
+
+- Algunos parques **no dejan ver la lista de quién está dentro** (ponen un cartel que lo tapa). Esos
+  salen como «lista oculta»: el robot sabe cuánta gente hay, pero no sus nombres. No es un fallo.
+- Si un parque está **cerrado** cuando el robot mira, lo apunta como «offline» y lo vuelve a intentar
+  en la siguiente ronda.
+- El robot **no entra a jugar**: solo llama a la puerta y lee el cartel de información del parque
+  (eso se llama *Server List Ping*).
+- Cuantos más parques pongas en `servers.txt`, más sitios encontrará… pero no pongas 500 de golpe:
+  con `--concurrency 5` va de 5 en 5 para no poner tu internet lento.
+- Para que sirva de verdad, deja el robot trabajando un rato (`mctracker serve --port 8000 --scan
+  --interval 120`): cuanto más tiempo lleve mirando, más historial tendrá la libreta.
+
+Y si te pierdes, pide ayuda con:
+
+```bash
+mctracker --help
+mctracker find --help
+mctracker scan --help
+```
