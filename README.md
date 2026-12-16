@@ -6,6 +6,9 @@
 `mctracker find A,B`, `/api/players/search`) con estado "conectado ahora", duración total, visitas y
 aviso de servidores con la lista de jugadores oculta.
 
+🌐 **Página web (GitHub Pages)**: <https://isacrack.github.io/mctracker/> — incluye la explicación
+fácil para alguien de 10 años, guía paso a paso, comandos, API y FAQ.
+
 Herramienta local en **Python** que monitoriza una lista de servidores de **Minecraft Java Edition**
 usando el protocolo **Server List Ping (SLP)**, guarda en **SQLite** qué jugadores están conectados
 en cada momento y permite **buscar el historial de cualquier jugador** (por ejemplo `Bobycraft`)
@@ -58,10 +61,15 @@ mctracker/
 │   ├── test_database.py
 │   ├── test_scanner.py
 │   └── test_cli.py
+├── docs/
+│   └── index.html           # página de GitHub Pages (autocontenida, sin dependencias)
 ├── scripts/
-│   └── sync_version.py      # sincroniza la versión: paquete ↔ pyproject.toml ↔ README
+│   ├── sync_version.py      # sincroniza la versión: paquete ↔ pyproject.toml ↔ README ↔ docs
+│   └── check_docs.py        # valida docs/index.html (versión, secciones, sin recursos externos)
+├── .github/workflows/
+│   └── pages.yml            # publica docs/ en GitHub Pages al hacer push a main
 ├── .githooks/
-│   └── pre-commit           # hook opcional que ejecuta sync_version.py antes de cada commit
+│   └── pre-commit           # hook opcional que ejecuta sync_version.py y check_docs.py
 ├── servers.txt              # ejemplo de lista de servidores
 ├── requirements.txt         # dependencias de ejecución
 ├── pyproject.toml           # empaquetado + entrypoint `mctracker`
@@ -335,7 +343,8 @@ datos (actualización sin duplicar, nuevas visitas, huecos, UUID/nombre, concurr
 ### 6.1 Actualizar la versión (siempre sincronizada)
 
 La fuente de verdad es `__version__` en `mctracker/__init__.py`; el README (línea **Versión** y
-**Novedades en**) y `pyproject.toml` se actualizan con un solo comando:
+**Novedades en**), `pyproject.toml` y la página de `docs/index.html` se actualizan con un solo comando
+(el hook de `.githooks/pre-commit` también ejecuta `scripts/check_docs.py --fix`):
 
 ```bash
 python scripts/sync_version.py --bump patch    # 0.3.0 -> 0.3.1 (o minor / major)
@@ -369,7 +378,27 @@ que el paquete, así que un despiste se detecta al pasar los tests.)
 
 ---
 
-## 8. Explicación fácil (para alguien de 10 años)
+## 8. Página web (GitHub Pages)
+
+La documentación también está como página web autocontenida (un solo `docs/index.html`, sin
+dependencias externas) publicada con GitHub Pages:
+
+**<https://isacrack.github.io/mctracker/>**
+
+Incluye: portada con ejemplo de uso, **explicación fácil para alguien de 10 años**, cómo funciona,
+guía «empezar en 5 pasos», referencia de comandos y opciones, web/API, sección técnica (estructura,
+esquema SQLite, robustez, versiones, tests), FAQ y el consejo práctico.
+
+- Fuente: `docs/index.html`. Para verla en local: abre el archivo en el navegador o
+  `python -m http.server -d docs 8000`.
+- Se publica sola al hacer push a `main` con `.github/workflows/pages.yml`
+  (**Settings → Pages → Source: GitHub Actions** debe estar seleccionado una vez en el repo).
+- La versión de la página se mantiene sincronizada con `scripts/sync_version.py` y se valida con
+  `python scripts/check_docs.py`.
+
+---
+
+## 9. Explicación fácil (para alguien de 10 años)
 
 Imagina que **Minecraft** es un montón de **parques** (servidores) donde la gente entra a jugar.
 Tú no puedes estar mirando todos los parques a la vez… pero **mctracker** sí: es como un robot

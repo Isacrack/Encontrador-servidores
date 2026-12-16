@@ -49,3 +49,24 @@ def test_sync_readme_y_pyproject_en_copia(tmp_path: Path):
     assert sync_pyproject("1.2.3", path=pyproject) is True
     assert 'version = "1.2.3"' in pyproject.read_text(encoding="utf-8")
     assert sync_pyproject("1.2.3", path=pyproject) is False
+
+
+# --------------------------------------------------------------------------- #
+# Página de GitHub Pages (docs/)
+# --------------------------------------------------------------------------- #
+def test_pagina_pages_versionada_y_autocontenida():
+    from scripts.check_docs import PAGE, check
+
+    assert PAGE.exists(), "falta docs/index.html (GitHub Pages)"
+    assert check() == [], "docs/index.html no está al día (ejecuta: python scripts/check_docs.py)"
+
+
+def test_pagina_pages_tiene_la_explicacion_facil_y_todas_las_secciones():
+    from scripts.check_docs import PAGE, REQUIRED_IDS
+
+    html = PAGE.read_text(encoding="utf-8")
+    assert "Explicación fácil (para alguien de 10 años)" in html
+    assert "para alguien de 10 años" in html
+    for section_id in REQUIRED_IDS:
+        assert f'id="{section_id}"' in html
+    assert f"v{__version__}" in html
