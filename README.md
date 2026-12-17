@@ -1,16 +1,17 @@
 # mctracker — Encontrador de servidores y jugadores de Minecraft
 
-**Versión 0.6.0** · Python 3.11+ · SQLite · CLI + API/Web local
+**Versión 0.7.0** · Python 3.11+ · SQLite · CLI + API/Web local
 
-**Novedades en 0.6.0**: los ejecutables de la Release llevan el nombre con las partes separadas
-(`Mctracker-0.6.0-Windows.exe`, `Mctracker-0.6.0-Mac.zip`, `Mctracker-0.6.0-MacIntel.zip`) y al
-abrirlos **sin argumentos** (doble clic) muestran un **menú interactivo dentro del propio
-ejecutable**, sin escribir comandos en la consola: 1 Inicializar · 2 Escanear · 3 Vigilar cada
-2 min · 4 Buscar jugador · 5 Ver servidores · 6 Ver jugadores · 7 Resumen · 8 Abrir la web local ·
-9 Consultar un servidor · 0 Salir (también disponible con `mctracker menu`). Se probaron antes:
-las **Releases con ejecutables** para Windows y macOS (PyInstaller), la **página web en GitHub
-Pages** (<https://isacrack.github.io/mctracker/>) con la **explicación fácil para alguien de 10
-años**, y la búsqueda de **varios jugadores a la vez**.
+**Novedades en 0.7.0**: **busca en TODO el mundo** 🌍 — `mctracker world Bobycraft` descarga
+los catálogos públicos de servidores (hasta **100 000** servidores: `--limit 100000`), los
+consulta todos y te dice en cuáles está o ha estado ese jugador (`mctracker discover` solo
+guarda la lista mundial en `discovered.txt`; `mctracker sources` muestra los catálogos; el menú
+del ejecutable tiene la opción **10 Buscar en todo el mundo**). Escaneo masivo guardando en
+lotes, sin acaparar memoria, con 100 consultas a la vez. Se probaron antes: los **ejecutables
+de la Release** con nombres separados por guiones (`Mctracker-0.7.0-Windows.exe`…) y **menú
+interactivo dentro del ejecutable**, la **página web en GitHub Pages**
+(<https://isacrack.github.io/mctracker/>) con la **explicación fácil para alguien de 10 años**,
+la búsqueda de **varios jugadores a la vez** y las **Releases con ejecutables** (PyInstaller).
 
 🌐 **Página web (GitHub Pages)**: <https://isacrack.github.io/mctracker/> — incluye la explicación
 fácil para alguien de 10 años, guía paso a paso, comandos, API y FAQ.
@@ -55,6 +56,9 @@ mctracker/
 │   ├── scanner.py           # ciclo de escaneo, modo vigilancia (--watch) y resumen
 │   ├── formatting.py        # fechas/duraciones legibles
 │   ├── menu.py              # menú interactivo (el ejecutable lo abre sin argumentos)
+│   ├── httpclient.py        # descargas HTTP(S) con urllib (catálogos, sin dependencias)
+│   ├── catalog.py           # catálogos públicos: fuentes, normalización y paginación
+│   ├── discovery.py         # descubrir servidores y escribir discovered.txt
 │   └── web/
 │       ├── __init__.py
 │       ├── app.py           # API REST + sirve la web (FastAPI)
@@ -67,6 +71,7 @@ mctracker/
 │   ├── test_slp_protocol.py
 │   ├── test_database.py
 │   ├── test_scanner.py
+│   ├── test_world.py       # catálogos, discover y búsqueda en todo el mundo
 │   └── test_cli.py
 ├── docs/
 │   └── index.html           # página de GitHub Pages (autocontenida, sin dependencias)
@@ -110,7 +115,7 @@ y todo lo necesario dentro; no hace falta instalar nada más):
 | macOS (Intel) | `Mctracker-<versión>-MacIntel.zip` | Descomprimir, `chmod +x Mctracker-<versión>-MacIntel` y abrir (sin argumentos sale el menú) |
 
 Los nombres llevan las tres partes separadas por guiones: nombre, versión y sistema operativo
-(p. ej. `Mctracker-0.6.0-Windows.exe`, `Mctracker-0.6.0-Mac.zip`). Se construyen en Windows y macOS
+(p. ej. `Mctracker-0.7.0-Windows.exe`, `Mctracker-0.7.0-Mac.zip`). Se construyen en Windows y macOS
 de verdad con PyInstaller mediante `.github/workflows/release.yml` (Actions → **Publicar
 ejecutables (Release)** → *Run workflow*), que además prueba cada ejecutable con un servidor SLP
 falso antes de publicarlo.
@@ -130,12 +135,13 @@ ventana espera a que pulses Enter antes de cerrarse.
 | `7` Resumen | Estadísticas generales |
 | `8` Abrir la web local | Levanta la web/API en `http://127.0.0.1:8000` y abre el navegador |
 | `9` Consultar un servidor | Pide `host[:puerto]` y lo consulta |
+| `10` Buscar en todo el mundo | Descarga los catálogos (hasta 100 000 servidores) y busca un jugador en todos |
 | `0` Salir | Cierra el menú |
 
 El menú también está disponible en la CLI: `mctracker menu` (y respeta `--db`/`--servers`).
 
 > En macOS el ejecutable no está firmado: si Gatekeeper lo bloquea, clic derecho → **Abrir**, o
-> `xattr -dr com.apple.quarantine Mctracker-0.6.0-Mac`.
+> `xattr -dr com.apple.quarantine Mctracker-0.7.0-Mac`.
 >
 > Todos los comandos siguen funcionando escribiéndolos (mismos subcomandos y opciones que
 > `mctracker`). El archivo de datos se crea en el directorio donde lo lances (`data/mctracker.db` y
@@ -169,7 +175,7 @@ Si prefieres no instalar el paquete, todos los comandos funcionan igual con
 Comprobar que todo está bien:
 
 ```bash
-mctracker --version                  # mctracker 0.6.0
+mctracker --version                  # mctracker 0.7.0
 mctracker --help
 ```
 
@@ -267,11 +273,81 @@ mctracker stats                       # resumen: servidores, jugadores, avistami
 mctracker check play.ejemplo.net      # consulta puntual de un servidor (sin tocar servers.txt)
 mctracker check play.ejemplo.net --save   # …y lo guarda en la BD
 mctracker menu                         # menú interactivo (lo mismo que el ejecutable sin argumentos)
+mctracker sources                      # catálogos públicos de servidores disponibles
+mctracker discover                     # descarga TODOS los servidores de los catálogos → discovered.txt
+mctracker world Bobycraft              # busca a Bobycraft en todo el mundo (hasta 100 000 servidores)
 ```
 
 Todos aceptan `--json`. Las fechas salen en hora local; usa `--utc` para UTC.
 
-### 3.5 Web / API local
+### 3.5 Buscar en TODO el mundo (100 000 servidores)
+
+El comando estrella: **`mctracker world JUGADOR`** descarga los catálogos públicos de servidores
+Minecraft Java (listas de directorios y el catálogo agregado `ccl-server-catalog` de GitHub),
+se queda con hasta **100 000 servidores** (el máximo por defecto) y los consulta todos con
+Server List Ping, 100 a la vez, guardando los resultados en la base de datos.
+
+```bash
+mctracker world Bobycraft                    # ¿en qué servidores del mundo está o ha estado?
+mctracker world Bobycraft --partial          # nombres que contengan «Bobycraft»
+mctracker world --name Bobycraft,Otro        # varios jugadores a la vez
+mctracker world Bobycraft --limit 100000     # tope de servidores a recorrer (por defecto 100 000)
+mctracker world Bobycraft --source ccl       # solo un catálogo (mira `mctracker sources`)
+mctracker world Bobycraft --watch            # repite cada 2 min (modo vigilancia mundial)
+mctracker world Bobycraft --no-refresh       # reutiliza discovered.txt sin volver a descargar
+mctracker world Bobycraft --concurrency 200 --query-timeout 2   # más rápido / menos espera
+mctracker world Bobycraft --json             # salida JSON
+```
+
+Cómo funciona, paso a paso:
+
+1. **Descargar** (`mctracker discover`): recorre los catálogos públicos (ver tabla más abajo),
+   normaliza las direcciones (descarta IPs privadas, puertos imposibles y nombres inválidos) y
+   elimina repetidos. El resultado se guarda en `discovered.txt` (mismo formato que `servers.txt`,
+   junto a tu `servers.txt`).
+2. **Consultar** (`world` o `scan --servers discovered.txt`): Server List Ping a cada servidor con
+   **100 consultas simultáneas** y 3 s de espera por servidor (los catálogos no incluyen la lista
+   de jugadores: hay que preguntar a cada servidor). Se guarda **en lotes** (una transacción cada
+   200 resultados), así que no acumula decenas de miles de resultados en memoria.
+3. **Buscar**: al terminar, `world` busca los nombres en la base de datos y te dice en qué
+   servidores han estado (con barra de progreso y cuántos van online).
+
+| Catálogo | Qué es | Id |
+| --- | --- | --- |
+| CCL Server Catalog | Agregado diario en GitHub de 7 directorios (~4 500 servidores) | `ccl` |
+| minecraft-java-servers.com | Directorio grande (~4 000 servidores, 40 páginas de 500) | `minecraft-java-servers` |
+| minecraftserve.rs | Directorio Java | `minecraftservers` |
+| mcsrvlist.com | Directorio Java | `mcsrvlist` |
+| minecraftserver.id | Directorio Java y cross-play | `msid` |
+| anyserver.pro | Directorio Java | `anyserver` |
+| cloudclient.gg | Lista de servidores | `cloudclient` |
+| msl.appahouse.com | MC Server List | `msl` |
+
+`--source` acepta `all` (todos, por defecto), un id o varios separados por comas. También puedes
+añadir tus propios ficheros (`--from-file mi_servers.txt`) o generar direcciones de un rango de
+IPs (`mctracker discover --range 20.0.0.0/16 --limit 65536`, solo IPv4 y con tope `--limit`).
+
+> **Límites reales**: los catálogos públicos que existen hoy suman unos **pocos miles** de
+> servidores listados (no hay ninguna lista pública con "todos los servidores del mundo": nadie
+> puede escanear los 3 700 millones de IPv4 enteros ni hay un registro oficial). Con `--limit
+> 100000` el programa recorre **todo lo que encuentre** hasta ese tope: si hay 5 000, consulta
+> 5 000. Ampliar la lista es tan fácil como añadir catálogos en `mctracker/catalog.py` o pasar
+> tus ficheros con `--from-file`.
+>
+> **Tiempo orientativo**: 5 000 servidores a 3 s y 100 a la vez ≈ 2–4 minutos; 100 000 (si
+> llegaran a existir) ≈ 1 hora. Los servidores que no responden se agotan por timeout; los que
+> rechazan la conexión terminan al instante.
+>
+> **Respeto**: usa valores razonables de `--concurrency` (100 por defecto) y no lances `--watch`
+> en bucle contra miles de servidores constantemente; los catálogos tienen límites de peticiones
+> (por eso `discover` descarga cada catálogo una vez y reutiliza `discovered.txt` con
+> `--no-refresh`).
+>
+> **Varios jugadores**: `world` acepta nombres y UUID. Igual que `find`, los servidores grandes
+> suelen **ocultar la lista de jugadores** (solo dicen cuántos hay), así que un jugador puede
+> estar conectado en uno de ellos sin que se pueda ver su nombre.
+
+### 3.6 Web / API local
 
 ```bash
 # Solo consulta (la BD debe tener datos de algún `scan`)
@@ -439,6 +515,16 @@ que el paquete, así que un despiste se detecta al pasar los tests.)
 
 ---
 
+### «`discover` no encuentra servidores» o «no se pudo conectar»
+
+- Comprueba que tienes Internet y que no hay un proxy bloqueando: el programa respeta los proxies
+  del sistema (`HTTPS_PROXY`); si el tuyo es especial, expórtalo antes de ejecutar.
+- Prueba un solo catálogo: `mctracker discover --source ccl --json` (el agregado de GitHub es el
+  más fiable). Si ese va y otro falla, es que el otro sitio está caído o limitando peticiones:
+  `discover` sigue con los demás y lo avisa en pantalla.
+- Si ya tienes `discovered.txt`, `mctracker world Nombre --no-refresh` no vuelve a descargar nada.
+- La lista mundial puede crecer con tus propios ficheros: `mctracker discover --from-file mi.txt`.
+
 ## 8. Página web (GitHub Pages)
 
 La documentación también está como página web autocontenida (un solo `docs/index.html`, sin
@@ -469,7 +555,7 @@ Cada versión se publica como **Release** con ejecutables autocontenidos:
 - **macOS (Intel)**: `Mctracker-<versión>-MacIntel.zip` (dentro va `Mctracker-<versión>-MacIntel`)
 
 Todas las partes van separadas con guiones y usan la versión del proyecto (`__version__`):
-`Mctracker-0.6.0-Windows.exe`, `Mctracker-0.6.0-Mac.zip`…
+`Mctracker-0.7.0-Windows.exe`, `Mctracker-0.7.0-Mac.zip`…
 
 **Menú interactivo**: al lanzar el ejecutable sin argumentos (doble clic) se abre un menú numerado
 dentro del propio ejecutable (`mctracker/menu.py`): Inicializar, Escanear, Vigilar, Buscar jugador,
@@ -495,11 +581,11 @@ cruzado):
 pip install -r requirements.txt pyinstaller
 python scripts/build_exe.py --check          # muestra el nombre del archivo que saldría
 python scripts/build_exe.py                  # crea dist/Mctracker-<versión>-Windows.exe o .zip
-python scripts/smoke_exe.py dist/Mctracker-0.6.0-Windows.exe   # prueba rápida (Linux/macOS/Windows)
+python scripts/smoke_exe.py dist/Mctracker-0.7.0-Windows.exe   # prueba rápida (Linux/macOS/Windows)
 ```
 
 Notas: el ejecutable se comporta igual que `mctracker` (en la ayuda siempre pone `mctracker` aunque
-el archivo se llame `Mctracker-0.6.0-Windows.exe`); `serve --reload` se ignora en modo ejecutable;
+el archivo se llame `Mctracker-0.7.0-Windows.exe`); `serve --reload` se ignora en modo ejecutable;
 la base de datos y `servers.txt` se crean en el directorio desde donde lo lances.
 
 ---
@@ -517,6 +603,9 @@ que cada 2 minutos se asoma a todos los parques de tu lista y apunta en una libr
 - 🔎 **`mctracker find Bobycraft`** = preguntarle al robot: «¿en qué parques has visto a Bobycraft
   y cuándo?». Te responde con los sitios, la primera vez, la última vez y si está ahí ahora mismo.
 - 👥 **`mctracker find Bobycraft, OtroJugador`** = preguntar por varios amigos de una vez.
+- 🌍 **`mctracker world Bobycraft`** = buscar a Bobycraft en **todos los parques del mundo** que
+  estén apuntados en los catálogos públicos (hasta 100 000): primero descarga la lista mundial
+  (`mctracker discover` → `discovered.txt`) y luego se asoma a cada uno.
 - 🌐 **`mctracker serve --port 8000`** = abrir una página web (en tu propio ordenador) con un buscador
   para no tener que escribir comandos.
 - 💾 **La libreta (SQLite)** = un archivo en tu ordenador. Nadie más lo ve: no se sube a internet ni

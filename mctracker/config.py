@@ -11,6 +11,12 @@ DEFAULT_SERVERS_PATH = Path("servers.txt")
 DEFAULT_TIMEOUT = 5.0
 DEFAULT_CONCURRENCY = 5
 DEFAULT_INTERVAL = 120.0
+#: Modo «todo el mundo»: máximo de servidores a recorrer y ritmo para 100 000.
+DEFAULT_WORLD_LIMIT = 100_000
+DEFAULT_WORLD_CONCURRENCY = 100
+DEFAULT_WORLD_TIMEOUT = 3.0
+#: Nombre del fichero con la lista de servidores descubiertos en los catálogos.
+DISCOVERED_FILE_NAME = "discovered.txt"
 
 ENV_DB = "MCTRACKER_DB"
 ENV_SERVERS = "MCTRACKER_SERVERS"
@@ -74,6 +80,11 @@ class Settings:
             interval=max(1.0, _env_float(ENV_INTERVAL, DEFAULT_INTERVAL)),
             use_srv=_env_bool(ENV_SRV, True),
         )
+
+    @property
+    def discovered_path(self) -> Path:
+        """Fichero con la lista mundial de servidores (junto a ``servers.txt``)."""
+        return Path(self.servers_path).parent / DISCOVERED_FILE_NAME
 
     @property
     def gap_limit(self) -> int:

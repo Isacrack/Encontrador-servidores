@@ -60,7 +60,7 @@ def default_label() -> str:
 
 
 def asset_name(version: str, label: str | None = None) -> str:
-    """Nombre del archivo publicado en la Release, sin extensión: ``Mctracker-0.6.0-Windows``.
+    """Nombre del archivo publicado en la Release, sin extensión: ``Mctracker-0.7.0-Windows``.
 
     Todas las partes van separadas con guiones: nombre, versión y sistema operativo.
     """

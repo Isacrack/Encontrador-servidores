@@ -382,22 +382,27 @@ async def check_servers(
     concurrency: int = 5,
     use_srv: bool = True,
     on_result: ResultCallback | None = None,
+    keep_results: bool = True,
 ) -> list[ScanResult]:
     """Consulta varios servidores en paralelo respetando ``concurrency``.
 
     :param on_result: callback opcional ``(resultado, completados, total)``.
+    :param keep_results: si es ``False`` no se acumulan los resultados en memoria
+        (para recorrer decenas de miles de servidores sin gastar RAM); en ese
+        caso devuelve una lista vacía y solo se usa ``on_result``.
     """
     semaphore = asyncio.Semaphore(max(1, concurrency))
     total = len(targets)
     done = 0
-    results: list[ScanResult | None] = [None] * total
+    results: list[ScanResult | None] = [None] * total if keep_results else []
     lock = asyncio.Lock()
 
     async def worker(index: int, target: ServerTarget) -> None:
         nonlocal done
         async with semaphore:
             result = await check_server(target, timeout=timeout, use_srv=use_srv)
-        results[index] = result
+        if keep_results:
+            results[index] = result
         async with lock:
             done += 1
             current = done
@@ -411,4 +416,6 @@ async def check_servers(
 
     if total:
         await asyncio.gather(*(worker(i, t) for i, t in enumerate(targets)))
+    if not keep_results:
+        return []
     return [r for r in results if r is not None]

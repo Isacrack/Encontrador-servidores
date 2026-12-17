@@ -25,3 +25,6 @@ data/
 # Entorno
 .env
 .DS_Store
+
+# Lista mundial de servidores descubiertos (se regenera con mctracker discover)
+discovered.txt

@@ -18,11 +18,23 @@ from rich.text import Text
 
 from . import __version__
 from .checker import check_server
-from .config import Settings, resolve_settings
+from .config import (
+    DEFAULT_WORLD_CONCURRENCY,
+    DEFAULT_WORLD_LIMIT,
+    DEFAULT_WORLD_TIMEOUT,
+    Settings,
+    resolve_settings,
+)
 from .database import Database, DatabaseError
 from .formatting import fmt_ago, fmt_duration, fmt_iso, fmt_seconds, fmt_ts
 from .models import PlayerResult, PlayerSearchEntry, ScanResult, ServerRow
-from .scanner import CycleSummary, scan_forever
+from .scanner import CycleSummary, run_batched_cycle, scan_forever
+from .catalog import FetchStats, list_sources
+from .discovery import (
+    DiscoveryReport,
+    download_catalog,
+    write_download_file,
+)
 from .normalize import split_player_queries
 from .servers_file import ServersFileError, parse_server_line
 
@@ -792,6 +804,407 @@ def check(
     console.print(Panel(body, title=parsed.label or parsed.address, title_align="left", border_style="green"))
     if save:
         console.print(f"[green]Guardado[/green] en {s.db_path}")
+
+
+# --------------------------------------------------------------------------- #
+# Catálogos públicos: descubrir servidores en el mundo entero
+# --------------------------------------------------------------------------- #
+async def _find_entries(
+    db: Database, queries: list[str], *, partial: bool
+) -> tuple[list[PlayerSearchEntry], list[dict]]:
+    """Busca los jugadores en la BD y devuelve también los servidores con lista oculta."""
+    entries = await db.find_players(queries, partial=partial)
+    hidden = await db.hidden_sample_servers()
+    return entries, hidden
+
+
+def _print_fetch_stats(stats: FetchStats, *, console_prefix: str = "") -> None:
+    if stats.error:
+        console.print(
+            f"[yellow]{console_prefix}{stats.source}:[/yellow] [red]{stats.error}[/red] "
+            f"[dim]({stats.fetched} leídas)[/dim]"
+        )
+    else:
+        console.print(
+            f"[green]{console_prefix}{stats.source}:[/green] {stats.valid} servidores "
+            f"[dim]({stats.fetched} leídas, {stats.duplicates} repetidas, {stats.pages} páginas)[/dim]"
+        )
+
+
+@app.command()
+def discover(
+    ctx: typer.Context,
+    source: Optional[str] = typer.Option(
+        None,
+        "--source",
+        "-S",
+        help="Catálogo(s): all (todos, por defecto) o ids separados por comas (ccl, minecraft-java-servers...).",
+    ),
+    limit: Optional[int] = typer.Option(
+        None, "--limit", "-l", help="Máximo de servidores a descargar (p. ej. 100000)."
+    ),
+    out: Optional[Path] = typer.Option(
+        None,
+        "--out",
+        "-o",
+        help="Fichero de salida (por defecto, discovered.txt junto a servers.txt).",
+    ),
+    ip_range: Optional[str] = typer.Option(
+        None, "--range", help="Rango CIDR IPv4 para generar ip:25565 (p. ej. 20.0.0.0/16)."
+    ),
+    from_file: Optional[list[Path]] = typer.Option(
+        None, "--from-file", help="Añade un fichero propio con formato servers.txt."
+    ),
+    http_timeout: float = typer.Option(15.0, "--http-timeout", help="Timeout por petición HTTP (s)."),
+    json_output: bool = typer.Option(False, "--json", help="Salida JSON."),
+) -> None:
+    """Descarga los catálogos públicos y guarda todos los servidores que encuentra.
+
+    Ejemplos:
+
+      mctracker discover                       # todo lo que haya en todos los catálogos
+      mctracker discover --limit 100000        # como mucho 100 000 servidores
+      mctracker discover --source ccl          # solo el catálogo agregado de GitHub
+    """
+    state = _state(ctx)
+    settings = state.settings
+    out_path = out if out is not None else settings.discovered_path
+
+    if not json_output:
+        ids = source if isinstance(source, str) and source.strip() else "all"
+        console.print(f"[bold]Buscando servidores en los catálogos públicos[/bold] ({ids})…")
+
+    def progress(name: str, stats: FetchStats | None) -> None:
+        if json_output or stats is None:
+            return
+        _print_fetch_stats(stats, console_prefix="  ")
+
+    try:
+        report: DiscoveryReport = download_catalog(
+            source,
+            limit=limit,
+            timeout=http_timeout,
+            ip_range=ip_range,
+            from_files=from_file or [],
+            progress=progress,
+        )
+    except KeyError as exc:
+        err_console.print(f"[red]Catálogo desconocido:[/red] {exc.args[0]!r}")
+        err_console.print("[dim]Usa: mctracker sources[/dim]")
+        raise typer.Exit(code=2)
+
+    try:
+        write_download_file(report.entries, out_path, sources=report.sources)
+    except OSError as exc:
+        err_console.print(f"[red]No se pudo escribir {out_path}:[/red] {exc}")
+        raise typer.Exit(code=1)
+
+    if json_output:
+        payload = {
+            "sources": report.sources,
+            "fetched": report.fetched,
+            "valid": report.valid,
+            "total": report.total,
+            "duplicates_removed": report.duplicates,
+            "seconds": round(report.seconds, 2),
+            "out": str(out_path),
+            "errors": [{"source": s.source, "error": s.error} for s in report.errors],
+        }
+        typer.echo(jsonlib.dumps(payload, ensure_ascii=False, indent=2))
+        return
+
+    if report.total == 0:
+        console.print("[yellow]No se encontró ningún servidor.[/yellow] Revisa los errores de arriba.")
+        raise typer.Exit(code=1)
+
+    console.print()
+    console.print(
+        f"[bold green]{report.total} servidores[/bold green] guardados en [bold]{out_path}[/bold] "
+        f"[dim]({report.valid} leídos, {report.duplicates} repetidos eliminados, {report.seconds:.1f} s)[/dim]"
+    )
+    if report.errors:
+        console.print(
+            f"[yellow]Ojo:[/yellow] {len(report.errors)} catálogo(s) fallaron; se guardaron los demás."
+        )
+    console.print(
+        f"[dim]Ahora escanéalos con:[/dim] mctracker scan --servers {out_path} --once "
+        f"[dim]o directamente[/dim] mctracker world"
+    )
+
+
+@app.command("sources")
+def sources_cmd(
+    ctx: typer.Context,
+    json_output: bool = typer.Option(False, "--json", help="Salida JSON."),
+) -> None:
+    """Lista los catálogos públicos de servidores disponibles."""
+    catalogues = list_sources()
+    if json_output:
+        typer.echo(
+            jsonlib.dumps(
+                [
+                    {"id": s.id, "name": s.name, "homepage": s.homepage, "per_page": s.per_page}
+                    for s in catalogues
+                ],
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return
+    table = Table(
+        header_style="bold cyan", box=None, title="Catálogos de servidores", title_justify="left"
+    )
+    table.add_column("Id", style="bold", no_wrap=True)
+    table.add_column("Sitio", no_wrap=True)
+    table.add_column("Web", style="dim")
+    for source in catalogues:
+        table.add_row(source.id, source.name, source.homepage or "—")
+    console.print(table)
+    console.print(
+        "[dim]Usa[/dim] mctracker discover --source ccl [dim]para un catálogo concreto, "
+        "o[/dim] mctracker discover [dim](all: todos) y[/dim] mctracker world [dim]para buscarlos.[/dim]"
+    )
+
+
+@app.command()
+def world(
+    ctx: typer.Context,
+    names: Optional[list[str]] = typer.Argument(
+        None,
+        metavar="JUGADOR...",
+        help="Busca estos jugadores (por nombre o UUID) en todos los servidores.",
+    ),
+    name: Optional[str] = typer.Option(
+        None, "--name", "-n", help="Igual que pasar jugadores como argumento (uno o varios, con comas)."
+    ),
+    limit: int = typer.Option(
+        DEFAULT_WORLD_LIMIT,
+        "--limit",
+        "-l",
+        help="Máximo de servidores a recorrer (100 000 = todo lo que se conozca).",
+    ),
+    source: Optional[str] = typer.Option(
+        None,
+        "--source",
+        "-S",
+        help="Catálogo(s) de donde sacar los servidores: all (por defecto) o ids separados por comas.",
+    ),
+    refresh: bool = typer.Option(
+        True,
+        "--refresh/--no-refresh",
+        help="Descarga los catálogos antes de escanear (--no-refresh reutiliza discovered.txt).",
+    ),
+    concurrency: Optional[int] = typer.Option(
+        None, "--concurrency", "-c", help="Consultas simultáneas (por defecto 100 en modo mundial)."
+    ),
+    query_timeout: Optional[float] = typer.Option(
+        None, "--query-timeout", "-t", help="Timeout por servidor en segundos (por defecto 3)."
+    ),
+    watch: bool = typer.Option(
+        False, "--watch", "-w", help="Repite la búsqueda cada --interval segundos (modo vigilancia mundial)."
+    ),
+    interval: Optional[float] = typer.Option(
+        None, "--interval", "-i", help="Segundos entre ciclos con --watch (por defecto 120)."
+    ),
+    cycles: Optional[int] = typer.Option(
+        None, "--cycles", help="Número máximo de ciclos con --watch (por defecto: ilimitado)."
+    ),
+    partial: bool = typer.Option(
+        False, "--partial", "-p", help="Busca coincidencias parciales del nombre."
+    ),
+    json_output: bool = typer.Option(False, "--json", help="Salida JSON."),
+) -> None:
+    """Busca jugadores en TODOS los servidores del mundo (catálogos públicos).
+
+    Descarga la lista mundial de servidores (hasta --limit, por defecto
+    100 000), los consulta todos y muestra en cuáles aparece cada jugador.
+
+    Ejemplos:
+
+      mctracker world Bobycraft              # ¿en qué servidores del mundo está?
+      mctracker world Bobycraft --partial    # nombres que contengan «Bobycraft»
+      mctracker world --name A,B --limit 500 # solo los primeros 500 servidores
+      mctracker world Bobycraft --watch      # vigila el mundo entero cada 2 min
+    """
+    state = _state(ctx)
+    settings = state.settings
+
+    queries = split_player_queries(
+        list(names or []) + ([name] if name else [])
+    )
+    if not queries:
+        err_console.print(
+            "[red]Indica al menos un nombre de jugador o UUID.[/red] "
+            "Ejemplo: mctracker world Bobycraft"
+        )
+        raise typer.Exit(code=2)
+    if limit < 1:
+        err_console.print("[red]--limit debe ser al menos 1.[/red]")
+        raise typer.Exit(code=2)
+
+    dense = settings.with_overrides(
+        concurrency=concurrency if concurrency is not None else DEFAULT_WORLD_CONCURRENCY,
+        timeout=query_timeout if query_timeout is not None else DEFAULT_WORLD_TIMEOUT,
+        interval=interval if interval is not None else settings.interval,
+    )
+    discovered = settings.discovered_path
+    out_path = discovered
+
+    async def run() -> int:
+        from rich.progress import Progress
+
+        from .servers_file import parse_servers_text
+
+        targets_file = out_path
+        if refresh:
+            if not json_output:
+                console.print(
+                    f"[bold]1/2 Descargando servidores del mundo[/bold] ({source or 'all'}, "
+                    f"hasta {limit})…"
+                )
+
+            def progress_cb(name: str, stats: FetchStats | None) -> None:
+                if json_output or stats is None:
+                    return
+                _print_fetch_stats(stats, console_prefix="  ")
+
+            report = await asyncio.to_thread(
+                download_catalog,
+                source,
+                limit=limit,
+                ip_range=None,
+                progress=progress_cb,
+            )
+            write_download_file(report.entries, targets_file, sources=report.sources)
+            total_world = report.total
+        else:
+            if not targets_file.exists():
+                err_console.print(
+                    f"[red]No existe {targets_file}.[/red] Ejecuta antes: mctracker discover"
+                )
+                return 2
+            total_world = 0
+
+        raw_targets, parse_errors = parse_servers_text(targets_file.read_text(encoding="utf-8"))
+        all_targets = raw_targets[:limit]
+        if not all_targets:
+            err_console.print(
+                f"[yellow]La lista mundial está vacía ({targets_file}).[/yellow] "
+                "Prueba: mctracker discover"
+            )
+            return 2
+
+        if not json_output:
+            console.print(
+                f"[bold]2/2 Consultando {len(all_targets)} servidores[/bold] "
+                f"[dim]({dense.concurrency} a la vez, {dense.timeout:.1f} s por servidor)[/dim]"
+            )
+
+        world_cycles = 0
+        while True:
+            async with Database(dense.db_path, gap_limit=dense.gap_limit) as db:
+                with Progress(
+                    "[progress.description]{task.description}",
+                    "[progress.percentage]{task.percentage:>3.0f}%",
+                    "{task.completed}/{task.total}",
+                    "[dim]{task.fields[online]} online · {task.fields[players]} jugadores[/dim]",
+                    console=console,
+                    transient=True,
+                    disable=json_output,
+                ) as progress:
+                    task_id = progress.add_task(
+                        "Buscando en el mundo",
+                        total=len(all_targets),
+                        online=0,
+                        players=0,
+                    )
+                    counter = {"online": 0, "players": 0}
+
+                    async def on_progress(done: int, total: int, result: ScanResult) -> None:
+                        if result.online:
+                            counter["online"] += 1
+                            if result.status is not None:
+                                counter["players"] += len(result.status.sample or ())
+                        progress.update(
+                            task_id,
+                            completed=done,
+                            online=counter["online"],
+                            players=counter["players"],
+                        )
+
+                    summary = await run_batched_cycle(
+                        db,
+                        all_targets,
+                        timeout=dense.timeout,
+                        concurrency=dense.concurrency,
+                        use_srv=dense.use_srv,
+                        parse_errors=parse_errors,
+                        batch_size=200,
+                        on_progress=on_progress,
+                        keep_results=False,
+                    )
+
+                entries, hidden = await _find_entries(db, queries, partial=partial)
+
+            world_cycles += 1
+            if json_output:
+                payload = {
+                    "world": {
+                        "servers_queried": summary.total,
+                        "online": counter["online"],
+                        "seconds": round(summary.duration_seconds, 1),
+                        "from_catalog": total_world,
+                        "targets_file": str(targets_file),
+                    },
+                    "queries": [e.to_dict() for e in entries],
+                    "hidden_sample_servers": hidden,
+                }
+                typer.echo(jsonlib.dumps(payload, ensure_ascii=False, indent=2))
+                found_any = any(e.found for e in entries)
+                return 0 if found_any else 1
+
+            console.print()
+            console.print(
+                f"[bold]Mundo:[/bold] {summary.total} servidores consultados · "
+                f"[green]{summary.online} online[/green] · "
+                f"{summary.players_recorded} jugadores vistos · "
+                f"{summary.duration_seconds:.0f} s"
+            )
+            if summary.sample_hidden:
+                console.print(
+                    f"[dim]{summary.sample_hidden} servidores ocultan la lista de jugadores.[/dim]"
+                )
+            any_found = False
+            for entry in entries:
+                for player in entry.players:
+                    any_found = True
+                    _print_player(player, state, show_sessions=False, query=entry.query)
+            not_found = [e.query for e in entries if not e.found]
+            if not_found:
+                _print_not_found(not_found, partial=partial, hidden_servers=hidden)
+            if not any_found:
+                console.print(
+                    "[yellow]Ninguno de esos jugadores se ha visto en los servidores consultados.[/yellow]"
+                )
+
+            if not watch:
+                return 0 if any_found else 1
+            try:
+                await asyncio.sleep(max(1.0, dense.interval - summary.duration_seconds))
+            except asyncio.CancelledError:
+                return 130
+            if cycles is not None and world_cycles >= cycles:
+                return 0 if any_found else 1
+
+    try:
+        code = asyncio.run(run())
+    except KeyboardInterrupt:
+        console.print("\n[dim]Detenido por el usuario.[/dim]")
+        code = 130
+    except DatabaseError as exc:
+        err_console.print(f"[red]Error de base de datos:[/red] {exc}")
+        code = 1
+    raise typer.Exit(code=code)
 
 
 def apply_web_env(settings: Settings, *, with_scan: bool) -> None:
