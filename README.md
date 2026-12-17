@@ -1,14 +1,16 @@
 # mctracker — Encontrador de servidores y jugadores de Minecraft
 
-**Versión 0.5.0** · Python 3.11+ · SQLite · CLI + API/Web local
+**Versión 0.6.0** · Python 3.11+ · SQLite · CLI + API/Web local
 
-**Novedades en 0.5.0**: **Releases con ejecutables** para **Windows** y **macOS** (sin instalar
-Python): `Mctracker0.5.0Windows.exe`, `Mctracker0.5.0Mac.zip` (Apple Silicon) y
-`Mctracker0.5.0MacIntel.zip` (Intel), construidos y probados en GitHub Actions con PyInstaller
-(`scripts/build_exe.py`, `scripts/smoke_exe.py`, `.github/workflows/release.yml`). Se probaron
-antes: **página web en GitHub Pages** (<https://isacrack.github.io/mctracker/>) con la
-**explicación fácil para alguien de 10 años**, y la búsqueda de **varios jugadores a la vez**
-(`mctracker find A B`, `mctracker find A,B`, `/api/players/search`).
+**Novedades en 0.6.0**: los ejecutables de la Release llevan el nombre con las partes separadas
+(`Mctracker-0.6.0-Windows.exe`, `Mctracker-0.6.0-Mac.zip`, `Mctracker-0.6.0-MacIntel.zip`) y al
+abrirlos **sin argumentos** (doble clic) muestran un **menú interactivo dentro del propio
+ejecutable**, sin escribir comandos en la consola: 1 Inicializar · 2 Escanear · 3 Vigilar cada
+2 min · 4 Buscar jugador · 5 Ver servidores · 6 Ver jugadores · 7 Resumen · 8 Abrir la web local ·
+9 Consultar un servidor · 0 Salir (también disponible con `mctracker menu`). Se probaron antes:
+las **Releases con ejecutables** para Windows y macOS (PyInstaller), la **página web en GitHub
+Pages** (<https://isacrack.github.io/mctracker/>) con la **explicación fácil para alguien de 10
+años**, y la búsqueda de **varios jugadores a la vez**.
 
 🌐 **Página web (GitHub Pages)**: <https://isacrack.github.io/mctracker/> — incluye la explicación
 fácil para alguien de 10 años, guía paso a paso, comandos, API y FAQ.
@@ -52,6 +54,7 @@ mctracker/
 │   ├── database.py          # SQLite (aiosqlite): esquema, registro de escaneos, búsquedas
 │   ├── scanner.py           # ciclo de escaneo, modo vigilancia (--watch) y resumen
 │   ├── formatting.py        # fechas/duraciones legibles
+│   ├── menu.py              # menú interactivo (el ejecutable lo abre sin argumentos)
 │   └── web/
 │       ├── __init__.py
 │       ├── app.py           # API REST + sirve la web (FastAPI)
@@ -70,7 +73,7 @@ mctracker/
 ├── scripts/
 │   ├── sync_version.py      # sincroniza la versión: paquete ↔ pyproject.toml ↔ README ↔ docs
 │   ├── check_docs.py        # valida docs/index.html (versión, secciones, sin recursos externos)
-│   ├── build_exe.py         # construye el ejecutable con PyInstaller (Mctracker<versión><SO>)
+│   ├── build_exe.py         # construye el ejecutable con PyInstaller (Mctracker-<versión>-<SO>)
 │   ├── exe_entry.py         # punto de entrada del ejecutable
 │   ├── smoke_exe.py         # prueba de humo del ejecutable (servidor SLP falso)
 │   ├── publish_release.sh   # crea la Release y sube los ejecutables
@@ -102,22 +105,41 @@ y todo lo necesario dentro; no hace falta instalar nada más):
 
 | Sistema | Archivo | Cómo usarlo |
 | --- | --- | --- |
-| Windows | `Mctracker<versión>Windows.exe` | Doble clic o `Mctracker0.5.0Windows.exe --help` en PowerShell/CMD |
-| macOS (Apple Silicon: M1–M4) | `Mctracker<versión>Mac.zip` | Descomprimir, `chmod +x Mctracker<versión>Mac` y ejecutar |
-| macOS (Intel) | `Mctracker<versión>MacIntel.zip` | Descomprimir, `chmod +x Mctracker<versión>MacIntel` y ejecutar |
+| Windows | `Mctracker-<versión>-Windows.exe` | Doble clic → menú interactivo (sin escribir comandos) |
+| macOS (Apple Silicon: M1–M4) | `Mctracker-<versión>-Mac.zip` | Descomprimir, `chmod +x Mctracker-<versión>-Mac` y abrir (sin argumentos sale el menú) |
+| macOS (Intel) | `Mctracker-<versión>-MacIntel.zip` | Descomprimir, `chmod +x Mctracker-<versión>-MacIntel` y abrir (sin argumentos sale el menú) |
 
-Los nombres de los archivos salen de la versión (p. ej. `Mctracker0.5.0Windows.exe`,
-`Mctracker0.5.0Mac.zip`). Ya están publicados en
-<https://github.com/Isacrack/mctracker/releases/tag/v0.5.0>. Se construyen en Windows y macOS de
-verdad con PyInstaller mediante
-`.github/workflows/release.yml` (Actions → **Publicar ejecutables (Release)** → *Run workflow*),
-que además prueba cada ejecutable con un servidor SLP falso antes de publicarlo.
+Los nombres llevan las tres partes separadas por guiones: nombre, versión y sistema operativo
+(p. ej. `Mctracker-0.6.0-Windows.exe`, `Mctracker-0.6.0-Mac.zip`). Se construyen en Windows y macOS
+de verdad con PyInstaller mediante `.github/workflows/release.yml` (Actions → **Publicar
+ejecutables (Release)** → *Run workflow*), que además prueba cada ejecutable con un servidor SLP
+falso antes de publicarlo.
+
+**Menú interactivo dentro del ejecutable** (`mctracker/menu.py`): al abrirlo sin argumentos aparece
+una lista numerada; eliges un número, pulsas Enter y, al terminar, vuelve al menú. En Windows la
+ventana espera a que pulses Enter antes de cerrarse.
+
+| Opción | Qué hace |
+| --- | --- |
+| `1` Inicializar | Crea la base de datos y un `servers.txt` de ejemplo |
+| `2` Escanear una vez | Consulta ahora los servidores de `servers.txt` |
+| `3` Vigilar (cada 2 min) | Escanea cada 2 minutos hasta `Ctrl+C` |
+| `4` Buscar jugador | Pide nombres (separados por comas o espacios) y busca con historial |
+| `5` Ver servidores | Lista los servidores y su último estado |
+| `6` Ver jugadores | Lista los jugadores conocidos |
+| `7` Resumen | Estadísticas generales |
+| `8` Abrir la web local | Levanta la web/API en `http://127.0.0.1:8000` y abre el navegador |
+| `9` Consultar un servidor | Pide `host[:puerto]` y lo consulta |
+| `0` Salir | Cierra el menú |
+
+El menú también está disponible en la CLI: `mctracker menu` (y respeta `--db`/`--servers`).
 
 > En macOS el ejecutable no está firmado: si Gatekeeper lo bloquea, clic derecho → **Abrir**, o
-> `xattr -dr com.apple.quarantine Mctracker0.5.0Mac`.
+> `xattr -dr com.apple.quarantine Mctracker-0.6.0-Mac`.
 >
-> Los ejecutables se comportan igual que el comando `mctracker` (mismos subcomandos y opciones).
-> El archivo de datos se crea en el directorio donde los lances (`data/mctracker.db` y `servers.txt`).
+> Todos los comandos siguen funcionando escribiéndolos (mismos subcomandos y opciones que
+> `mctracker`). El archivo de datos se crea en el directorio donde lo lances (`data/mctracker.db` y
+> `servers.txt`).
 
 ### 2.2 Con Python (todas las plataformas)
 
@@ -147,7 +169,7 @@ Si prefieres no instalar el paquete, todos los comandos funcionan igual con
 Comprobar que todo está bien:
 
 ```bash
-mctracker --version                  # mctracker 0.5.0
+mctracker --version                  # mctracker 0.6.0
 mctracker --help
 ```
 
@@ -244,6 +266,7 @@ mctracker server 127.0.0.1:44201      # jugadores vistos en un servidor concreto
 mctracker stats                       # resumen: servidores, jugadores, avistamientos
 mctracker check play.ejemplo.net      # consulta puntual de un servidor (sin tocar servers.txt)
 mctracker check play.ejemplo.net --save   # …y lo guarda en la BD
+mctracker menu                         # menú interactivo (lo mismo que el ejecutable sin argumentos)
 ```
 
 Todos aceptan `--json`. Las fechas salen en hora local; usa `--utc` para UTC.
@@ -441,12 +464,18 @@ esquema SQLite, robustez, versiones, tests), FAQ y el consejo práctico.
 
 Cada versión se publica como **Release** con ejecutables autocontenidos:
 
-- **Windows**: `Mctracker<versión>Windows.exe`
-- **macOS (Apple Silicon)**: `Mctracker<versión>Mac.zip` (dentro va `Mctracker<versión>Mac`)
-- **macOS (Intel)**: `Mctracker<versión>MacIntel.zip` (dentro va `Mctracker<versión>MacIntel`)
+- **Windows**: `Mctracker-<versión>-Windows.exe`
+- **macOS (Apple Silicon)**: `Mctracker-<versión>-Mac.zip` (dentro va `Mctracker-<versión>-Mac`)
+- **macOS (Intel)**: `Mctracker-<versión>-MacIntel.zip` (dentro va `Mctracker-<versión>-MacIntel`)
 
-Todos los nombres usan la versión del proyecto (`__version__`): `Mctracker0.5.0Windows.exe`,
-`Mctracker0.5.0Mac.zip`…
+Todas las partes van separadas con guiones y usan la versión del proyecto (`__version__`):
+`Mctracker-0.6.0-Windows.exe`, `Mctracker-0.6.0-Mac.zip`…
+
+**Menú interactivo**: al lanzar el ejecutable sin argumentos (doble clic) se abre un menú numerado
+dentro del propio ejecutable (`mctracker/menu.py`): Inicializar, Escanear, Vigilar, Buscar jugador,
+Ver servidores, Ver jugadores, Resumen, Abrir la web local, Consultar un servidor y Salir. Evita
+tener que escribir comandos en la consola; la prueba de humo (`scripts/smoke_exe.py`) comprueba que
+el menú aparece y sale con `0`.
 
 Cómo funciona:
 
@@ -465,12 +494,12 @@ cruzado):
 ```bash
 pip install -r requirements.txt pyinstaller
 python scripts/build_exe.py --check          # muestra el nombre del archivo que saldría
-python scripts/build_exe.py                  # crea dist/Mctracker<versión>Windows.exe o .zip
-python scripts/smoke_exe.py dist/Mctracker0.5.0Windows.exe   # prueba rápida (Linux/macOS/Windows)
+python scripts/build_exe.py                  # crea dist/Mctracker-<versión>-Windows.exe o .zip
+python scripts/smoke_exe.py dist/Mctracker-0.6.0-Windows.exe   # prueba rápida (Linux/macOS/Windows)
 ```
 
 Notas: el ejecutable se comporta igual que `mctracker` (en la ayuda siempre pone `mctracker` aunque
-el archivo se llame `Mctracker0.5.0Windows.exe`); `serve --reload` se ignora en modo ejecutable;
+el archivo se llame `Mctracker-0.6.0-Windows.exe`); `serve --reload` se ignora en modo ejecutable;
 la base de datos y `servers.txt` se crean en el directorio desde donde lo lances.
 
 ---

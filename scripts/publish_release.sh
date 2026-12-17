@@ -16,7 +16,7 @@ ls -la "$assets_dir" 2>/dev/null || true
 
 missing=0
 for ext in Windows.exe Mac.zip MacIntel.zip; do
-  f="${assets_dir}/Mctracker${VERSION}${ext}"
+  f="${assets_dir}/Mctracker-${VERSION}-${ext}"
   if [ -s "$f" ]; then
     echo "OK  ${f}"
   else
@@ -25,7 +25,7 @@ for ext in Windows.exe Mac.zip MacIntel.zip; do
   fi
 done
 
-if ! compgen -G "${assets_dir}/Mctracker*" >/dev/null; then
+if ! compgen -G "${assets_dir}/Mctracker-*" >/dev/null; then
   echo "No hay ningún ejecutable que publicar en ${assets_dir}"
   exit 1
 fi
@@ -39,12 +39,17 @@ Ejecutables autocontenidos de **mctracker ${VERSION}** (no hace falta instalar P
 
 | Sistema | Archivo | Cómo se usa |
 | --- | --- | --- |
-| Windows | \`Mctracker${VERSION}Windows.exe\` | Doble clic o \`Mctracker${VERSION}Windows.exe --help\` en PowerShell/CMD |
-| macOS (Apple Silicon) | \`Mctracker${VERSION}Mac.zip\` | Descomprimir, \`chmod +x Mctracker${VERSION}Mac\` y ejecutar |
-| macOS (Intel) | \`Mctracker${VERSION}MacIntel.zip\` | Descomprimir, \`chmod +x Mctracker${VERSION}MacIntel\` y ejecutar |
+| Windows | \`Mctracker-${VERSION}-Windows.exe\` | Doble clic → menú interactivo (sin escribir comandos) |
+| macOS (Apple Silicon) | \`Mctracker-${VERSION}-Mac.zip\` | Descomprimir, \`chmod +x Mctracker-${VERSION}-Mac\` y ejecutar (sin argumentos abre el menú) |
+| macOS (Intel) | \`Mctracker-${VERSION}-MacIntel.zip\` | Descomprimir, \`chmod +x Mctracker-${VERSION}-MacIntel\` y ejecutar (sin argumentos abre el menú) |
+
+**Menú interactivo dentro del ejecutable**: al abrirlo sin argumentos aparece una lista numerada
+(Inicializar · Escanear · Vigilar cada 2 min · Buscar jugador · Ver servidores · Ver jugadores ·
+Resumen · Abrir la web local · Consultar un servidor · Salir). Eliges un número, pulsas Enter y
+vuelve al menú. Todos los comandos también funcionan escribiéndolos, si lo prefieres.
 
 > En macOS puede aparecer un aviso de Gatekeeper (el binario no está firmado): clic derecho → **Abrir**,
-> o \`xattr -dr com.apple.quarantine Mctracker${VERSION}Mac\`.
+> o \`xattr -dr com.apple.quarantine Mctracker-${VERSION}-Mac\`.
 
 Comandos de ejemplo:
 
@@ -71,7 +76,7 @@ if release_exists; then
   echo "La Release ${TAG} ya existe: se actualizan los archivos."
 else
   echo "Creando la Release ${TAG}…"
-  gh release create "$TAG" "${assets_dir}"/Mctracker* \
+  gh release create "$TAG" "${assets_dir}"/Mctracker-* \
     --target "$GITHUB_SHA" \
     --title "Mctracker ${VERSION}" \
     --notes "$notes" || echo "aviso: 'gh release create' devolvió error; se comprueba si la Release existe igualmente"
@@ -87,7 +92,7 @@ fi
 
 # Asegura que están todos los archivos disponibles (y actualiza los existentes).
 for attempt in 1 2 3; do
-  if gh release upload "$TAG" "${assets_dir}"/Mctracker* --clobber; then
+  if gh release upload "$TAG" "${assets_dir}"/Mctracker-* --clobber; then
     break
   fi
   echo "aviso: fallo al subir los archivos (intento ${attempt}); reintentando…"

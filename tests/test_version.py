@@ -79,12 +79,15 @@ def test_nombres_de_los_ejecutables():
     from scripts.build_exe import asset_name, release_filename
 
     v = __version__
-    assert asset_name(v, "Windows") == f"Mctracker{v}Windows"
-    assert release_filename(v, "Windows") == f"Mctracker{v}Windows.exe"
-    assert asset_name(v, "Mac") == f"Mctracker{v}Mac"
-    assert release_filename(v, "Mac") == f"Mctracker{v}Mac.zip"
-    assert asset_name(v, "MacIntel") == f"Mctracker{v}MacIntel"
-    assert release_filename(v, "MacIntel") == f"Mctracker{v}MacIntel.zip"
+    assert asset_name(v, "Windows") == f"Mctracker-{v}-Windows"
+    assert release_filename(v, "Windows") == f"Mctracker-{v}-Windows.exe"
+    assert asset_name(v, "Mac") == f"Mctracker-{v}-Mac"
+    assert release_filename(v, "Mac") == f"Mctracker-{v}-Mac.zip"
+    assert asset_name(v, "MacIntel") == f"Mctracker-{v}-MacIntel"
+    assert release_filename(v, "MacIntel") == f"Mctracker-{v}-MacIntel.zip"
+    # Las tres partes (nombre, versión, sistema) van separadas con guiones.
+    for label in ("Windows", "Mac", "MacIntel"):
+        assert release_filename(v, label).count("-") >= 2
 
 
 def test_workflow_de_release_existe_y_publica_windows_y_mac():

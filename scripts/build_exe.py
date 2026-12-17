@@ -4,9 +4,9 @@
 Genera **un solo archivo** por sistema operativo que incluye Python, todas las
 dependencias y la interfaz web local:
 
-* Windows → ``dist/Mctracker<versión>Windows.exe``
-* macOS   → ``dist/Mctracker<versión>Mac.zip`` (contiene ``Mctracker<versión>Mac``)
-* macOS Intel (opcional, ``--label MacIntel``) → ``dist/Mctracker<versión>MacIntel.zip``
+* Windows → ``dist/Mctracker-<versión>-Windows.exe``
+* macOS   → ``dist/Mctracker-<versión>-Mac.zip`` (contiene ``Mctracker-<versión>-Mac``)
+* macOS Intel (``--label MacIntel``) → ``dist/Mctracker-<versión>-MacIntel.zip``
 
 El nombre de los archivos sale de ``__version__`` (ver ``scripts/sync_version.py``)
 y la versión también queda dentro del propio ejecutable (``mctracker --version``).
@@ -60,8 +60,11 @@ def default_label() -> str:
 
 
 def asset_name(version: str, label: str | None = None) -> str:
-    """Nombre del archivo publicado en la Release, sin extensión: ``Mctracker0.5.0Windows``."""
-    return f"Mctracker{version}{label or default_label()}"
+    """Nombre del archivo publicado en la Release, sin extensión: ``Mctracker-0.6.0-Windows``.
+
+    Todas las partes van separadas con guiones: nombre, versión y sistema operativo.
+    """
+    return f"Mctracker-{version}-{label or default_label()}"
 
 
 def release_filename(version: str, label: str | None = None) -> str:
