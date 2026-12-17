@@ -819,6 +819,11 @@ async def _find_entries(
 
 
 def _print_fetch_stats(stats: FetchStats, *, console_prefix: str = "") -> None:
+    if stats.skipped:
+        console.print(
+            f"[yellow]{console_prefix}{stats.source}:[/yellow] [dim]omitida — {stats.note}[/dim]"
+        )
+        return
     if stats.error:
         console.print(
             f"[yellow]{console_prefix}{stats.source}:[/yellow] [red]{stats.error}[/red] "
@@ -838,7 +843,7 @@ def discover(
         None,
         "--source",
         "-S",
-        help="Catálogo(s): all (todos, por defecto) o ids separados por comas (ccl, minecraft-java-servers...).",
+        help="Catálogo(s): all (todo), scanners (escáneres globales) o ids separados por comas (ccl, cornbread…).",
     ),
     limit: Optional[int] = typer.Option(
         None, "--limit", "-l", help="Máximo de servidores a descargar (p. ej. 100000)."
@@ -851,6 +856,11 @@ def discover(
     ),
     ip_range: Optional[str] = typer.Option(
         None, "--range", help="Rango CIDR IPv4 para generar ip:25565 (p. ej. 20.0.0.0/16)."
+    ),
+    full_ipv4: bool = typer.Option(
+        False,
+        "--full",
+        help="Barre TODO el espacio IPv4 público (ip:25565, estilo slowstack). Usa siempre con --limit.",
     ),
     from_file: Optional[list[Path]] = typer.Option(
         None, "--from-file", help="Añade un fichero propio con formato servers.txt."
@@ -879,6 +889,11 @@ def discover(
             return
         _print_fetch_stats(stats, console_prefix="  ")
 
+    if full_ipv4 and limit is None and not json_output:
+        console.print(
+            "[yellow]Aviso:[/yellow] --full sin --limit son ~3 700 millones de IPs. "
+            "Se recomienda: mctracker discover --full --limit 100000"
+        )
     try:
         report: DiscoveryReport = download_catalog(
             source,
@@ -887,6 +902,7 @@ def discover(
             ip_range=ip_range,
             from_files=from_file or [],
             progress=progress,
+            full_ipv4=full_ipv4,
         )
     except KeyError as exc:
         err_console.print(f"[red]Catálogo desconocido:[/red] {exc.args[0]!r}")
@@ -909,6 +925,7 @@ def discover(
             "seconds": round(report.seconds, 2),
             "out": str(out_path),
             "errors": [{"source": s.source, "error": s.error} for s in report.errors],
+            "skipped": [{"source": s.source, "note": s.note} for s in report.stats if s.skipped],
         }
         typer.echo(jsonlib.dumps(payload, ensure_ascii=False, indent=2))
         return
@@ -952,17 +969,22 @@ def sources_cmd(
         )
         return
     table = Table(
-        header_style="bold cyan", box=None, title="Catálogos de servidores", title_justify="left"
+        header_style="bold cyan", box=None, title="Catálogos y escáneres de servidores", title_justify="left"
     )
     table.add_column("Id", style="bold", no_wrap=True)
-    table.add_column("Sitio", no_wrap=True)
+    table.add_column("Qué es")
     table.add_column("Web", style="dim")
     for source in catalogues:
         table.add_row(source.id, source.name, source.homepage or "—")
     console.print(table)
     console.print(
-        "[dim]Usa[/dim] mctracker discover --source ccl [dim]para un catálogo concreto, "
-        "o[/dim] mctracker discover [dim](all: todos) y[/dim] mctracker world [dim]para buscarlos.[/dim]"
+        "[dim]Grupos:[/dim] --source scanners [dim](escáneres globales) ·[/dim] --source all [dim](todo)[/dim]"
+    )
+    console.print(
+        "[dim]Claves opcionales:[/dim] MCTRACKER_SLOWSTACK_KEY · MCTRACKER_BREAKBLOCKS_KEY"
+    )
+    console.print(
+        "[dim]Ejemplos:[/dim] mctracker discover --source scanners [dim]·[/dim] mctracker world Bobycraft"
     )
 
 
@@ -987,12 +1009,17 @@ def world(
         None,
         "--source",
         "-S",
-        help="Catálogo(s) de donde sacar los servidores: all (por defecto) o ids separados por comas.",
+        help="Fuentes de servidores: all (todo), scanners (escáneres globales) o ids separados por comas.",
     ),
     refresh: bool = typer.Option(
         True,
         "--refresh/--no-refresh",
         help="Descarga los catálogos antes de escanear (--no-refresh reutiliza discovered.txt).",
+    ),
+    full_ipv4: bool = typer.Option(
+        False,
+        "--full",
+        help="Añade al barrido TODO el espacio IPv4 público (hasta --limit direcciones, estilo slowstack).",
     ),
     concurrency: Optional[int] = typer.Option(
         None, "--concurrency", "-c", help="Consultas simultáneas (por defecto 100 en modo mundial)."
@@ -1025,6 +1052,8 @@ def world(
       mctracker world Bobycraft --partial    # nombres que contengan «Bobycraft»
       mctracker world --name A,B --limit 500 # solo los primeros 500 servidores
       mctracker world Bobycraft --watch      # vigila el mundo entero cada 2 min
+      mctracker world Bobycraft --full --limit 100000   # + barrido IPv4 (estilo slowstack)
+      MCTRACKER_SLOWSTACK_KEY=xxx mctracker world Bobycraft   # incluye slowstack
     """
     state = _state(ctx)
     settings = state.settings
@@ -1074,6 +1103,7 @@ def world(
                 limit=limit,
                 ip_range=None,
                 progress=progress_cb,
+                full_ipv4=full_ipv4,
             )
             write_download_file(report.entries, targets_file, sources=report.sources)
             total_world = report.total

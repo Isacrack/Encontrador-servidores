@@ -6,7 +6,7 @@ jugadores, ver servidores/jugadores/resumen, abrir la web local, consultar un
 servidor suelto) y luego volver al menú.
 
 Se abre con ``mctracker menu`` o directamente al lanzar el ejecutable sin
-argumentos (``Mctracker-0.7.0-Windows.exe`` con doble clic).
+argumentos (``Mctracker-0.8.0-Windows.exe`` con doble clic).
 """
 
 from __future__ import annotations

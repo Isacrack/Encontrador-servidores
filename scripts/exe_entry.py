@@ -4,7 +4,7 @@ Se usa solo al empaquetar: ``scripts/build_exe.py`` construye con este script un
 binario que se comporta igual que el comando ``mctracker`` (``--help``, ``scan``,
 ``find``, ``serve``...). En modo congelado (``sys.frozen``) se fuerza
 ``prog_name="mctracker"`` para que la ayuda diga siempre ``mctracker`` y no el
-nombre del archivo (``Mctracker-0.7.0-Windows.exe``).
+nombre del archivo (``Mctracker-0.8.0-Windows.exe``).
 
 Si se abre **sin argumentos** (doble clic en Windows o en Finder en macOS) se
 muestra el **menú interactivo** dentro del propio ejecutable, para no tener que

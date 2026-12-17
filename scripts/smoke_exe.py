@@ -7,7 +7,7 @@ un usuario: ``--version``, ``--help``, ``scan --once``, ``find``, ``check``,
 
 Uso::
 
-    python scripts/smoke_exe.py dist/Mctracker-0.7.0-Windows.exe
+    python scripts/smoke_exe.py dist/Mctracker-0.8.0-Windows.exe
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def _unpack_if_zip(path: Path) -> Path:
             raise SystemExit(f"El ZIP está vacío: {path}")
         # El ejecutable es el archivo sin extensión dentro del ZIP (o el primero).
         binary_name = next((n for n in names if Path(n).suffix == ""), names[0])
-        target = path.with_name(binary_name)  # conserva el nombre real: Mctracker-0.7.0-Mac
+        target = path.with_name(binary_name)  # conserva el nombre real: Mctracker-0.8.0-Mac
         target.write_bytes(zf.read(binary_name))
     target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     print(f"OK ZIP descomprimido → {target.name}")
@@ -172,8 +172,9 @@ def main(argv: list[str] | None = None) -> int:
             # Modo mundo: catálogos disponibles y lista mundial a partir de un
             # fichero propio (sin red externa; Internet no está garantizada en el CI).
             sources_out = _run(exe, ["sources", "--json"], env).stdout
-            assert "ccl" in sources_out and "minecraft-java-servers" in sources_out, sources_out[:400]
-            print("OK sources (catálogos públicos)")
+            for src in ("ccl", "minecraft-java-servers", "cornbread", "minescan", "slowstack"):
+                assert src in sources_out, f"falta la fuente {src}: {sources_out[:400]}"
+            print("OK sources (catálogos y escáneres globales)")
 
             world_list = tmp_path / "discovered.txt"
             world_env = dict(env)
