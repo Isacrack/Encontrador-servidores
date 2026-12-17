@@ -6,7 +6,7 @@ jugadores, ver servidores/jugadores/resumen, abrir la web local, consultar un
 servidor suelto) y luego volver al menú.
 
 Se abre con ``mctracker menu`` o directamente al lanzar el ejecutable sin
-argumentos (``Mctracker-0.6.0-Windows.exe`` con doble clic).
+argumentos (``Mctracker-0.7.0-Windows.exe`` con doble clic).
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ MENU_ITEMS: tuple[tuple[str, str, str], ...] = (
     ("7", "Resumen", "Estadísticas generales de la base de datos."),
     ("8", "Abrir la web local", "Levanta la web/API en http://127.0.0.1:8000 y abre el navegador."),
     ("9", "Consultar un servidor", "Pregunta por un servidor suelto (host[:puerto])."),
+    ("10", "Buscar en todo el mundo", "Descarga TODOS los servidores públicos (hasta 100 000) y busca un jugador."),
     ("0", "Salir", "Cierra el menú."),
 )
 
@@ -199,6 +200,22 @@ def _do_check(console: Console, db: str, servers: str) -> int:
     return _run_cli(console, ["--db", db, "--servers", servers, "check", target])
 
 
+def _do_world(console: Console, db: str, servers: str) -> int:
+    """Descarga el catálogo mundial (hasta 100 000) y busca jugadores en él."""
+    names = _ask(console, "Nombre(s) del jugador a buscar en TODO el mundo")
+    if not names:
+        console.print("[yellow]No has escrito ningún nombre.[/yellow]")
+        return 0
+    console.print(
+        "[dim]Se descargan los catálogos públicos y se consultan hasta 100 000 servidores "
+        "(puede tardar bastante). Ctrl+C para cancelar.[/dim]"
+    )
+    return _run_cli(
+        console,
+        ["--db", db, "--servers", servers, "world", names, "--limit", "100000"],
+    )
+
+
 def run_menu(settings: Settings, *, console: Console | None = None) -> int:
     """Bucle principal del menú. Devuelve el código de salida (0 al salir con 0)."""
     console = console or _console()
@@ -215,6 +232,7 @@ def run_menu(settings: Settings, *, console: Console | None = None) -> int:
         "7": lambda: _do_stats(console, db, servers),
         "8": lambda: _serve_web(console, settings),
         "9": lambda: _do_check(console, db, servers),
+        "10": lambda: _do_world(console, db, servers),
     }
 
     while True:
@@ -225,7 +243,7 @@ def run_menu(settings: Settings, *, console: Console | None = None) -> int:
             return 0
         handler = handlers.get(choice)
         if handler is None:
-            console.print(f"[yellow]Opción no válida: {choice!r}. Elige un número del 0 al 9.[/yellow]")
+            console.print(f"[yellow]Opción no válida: {choice!r}. Elige un número del 0 al 10.[/yellow]")
             continue
         try:
             code = handler()

@@ -579,6 +579,26 @@ def test_menu_opcion_invalida_y_busqueda_de_jugador(tmp_path: Path, capsys):
     assert "Bobycraft" in out and "mc.ejemplo.net" in out
 
 
+def test_menu_tiene_opcion_de_buscar_en_todo_el_mundo(tmp_path: Path, capsys):
+    import io
+
+    from rich.console import Console
+
+    from mctracker.config import resolve_settings
+    from mctracker.menu import MENU_ITEMS, run_menu
+
+    titles = [title for _key, title, _desc in MENU_ITEMS]
+    assert "Buscar en todo el mundo" in titles
+
+    settings = resolve_settings(db=tmp_path / "m.db", servers=tmp_path / "servers.txt")
+    console = Console(file=io.StringIO(), width=140, force_terminal=False)
+    answers = iter(["10", "", "0"])
+    console.input = lambda *a, **k: next(answers)  # type: ignore[method-assign]
+    assert run_menu(settings, console=console) == 0
+    out = console.file.getvalue() + capsys.readouterr().out
+    assert "No has escrito ningún nombre" in out
+
+
 def test_comando_menu_existe_en_la_cli():
     r = runner.invoke(app, ["--help"])
     assert r.exit_code == 0
@@ -598,7 +618,7 @@ def test_ejecutable_sin_argumentos_abre_el_menu(monkeypatch):
         return 0
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "argv", ["Mctracker-0.6.0-Windows.exe"])
+    monkeypatch.setattr(sys, "argv", ["Mctracker-0.7.0-Windows.exe"])
     monkeypatch.setattr(exe_entry, "_run_menu", fake_menu)
     monkeypatch.setattr(exe_entry, "_pause", lambda *_: None)
     with pytest.raises(SystemExit) as excinfo:
@@ -607,7 +627,7 @@ def test_ejecutable_sin_argumentos_abre_el_menu(monkeypatch):
     assert called["menu"] == 1
 
     # Con argumentos sí se comporta como la CLI (sin tocar el menú).
-    monkeypatch.setattr(sys, "argv", ["Mctracker-0.6.0-Windows.exe", "--version"])
+    monkeypatch.setattr(sys, "argv", ["Mctracker-0.7.0-Windows.exe", "--version"])
     seen: dict[str, object] = {}
 
     def fake_app(*, prog_name=None, **kwargs):

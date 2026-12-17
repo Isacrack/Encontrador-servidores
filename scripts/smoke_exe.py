@@ -7,7 +7,7 @@ un usuario: ``--version``, ``--help``, ``scan --once``, ``find``, ``check``,
 
 Uso::
 
-    python scripts/smoke_exe.py dist/Mctracker-0.6.0-Windows.exe
+    python scripts/smoke_exe.py dist/Mctracker-0.7.0-Windows.exe
 """
 
 from __future__ import annotations
@@ -46,7 +46,7 @@ def _unpack_if_zip(path: Path) -> Path:
             raise SystemExit(f"El ZIP está vacío: {path}")
         # El ejecutable es el archivo sin extensión dentro del ZIP (o el primero).
         binary_name = next((n for n in names if Path(n).suffix == ""), names[0])
-        target = path.with_name(binary_name)  # conserva el nombre real: Mctracker-0.6.0-Mac
+        target = path.with_name(binary_name)  # conserva el nombre real: Mctracker-0.7.0-Mac
         target.write_bytes(zf.read(binary_name))
     target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     print(f"OK ZIP descomprimido → {target.name}")
@@ -121,8 +121,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"OK --version → {out}")
 
     help_text = _run(exe, ["--help"], os.environ, timeout=TIMEOUT_VERSION).stdout
-    assert "scan" in help_text and "find" in help_text and "serve" in help_text, help_text[:500]
-    print("OK --help lista los subcomandos")
+    for cmd in ("scan", "find", "serve", "discover", "world", "sources"):
+        assert cmd in help_text, f"falta el subcomando {cmd}: {help_text[:500]}"
+    print("OK --help lista los subcomandos (incluidos discover/world/sources)")
 
     # Sin argumentos, el ejecutable abre el menú interactivo (doble clic en Windows/macOS).
     menu_proc = subprocess.run(
@@ -135,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
     norm = (
         unicodedata.normalize("NFKD", menu_out).encode("ascii", "ignore").decode("ascii").lower()
     )
-    for word in ("menu", "inicializar", "buscar jugador", "salir"):
+    for word in ("menu", "inicializar", "buscar jugador", "mundo", "salir"):
         assert word in norm, f"falta {word!r} en el menú: {menu_out[:800]}"
     assert "\ufffd" not in menu_out, f"el menú tiene caracteres mal codificados: {menu_out[:400]}"
     print("OK menú interactivo (sin argumentos)")
@@ -167,6 +168,32 @@ def main(argv: list[str] | None = None) -> int:
             for cmd in ("stats", "servers", "players"):
                 _run(exe, [cmd, "--json"], env)
             print("OK stats / servers / players")
+
+            # Modo mundo: catálogos disponibles y lista mundial a partir de un
+            # fichero propio (sin red externa; Internet no está garantizada en el CI).
+            sources_out = _run(exe, ["sources", "--json"], env).stdout
+            assert "ccl" in sources_out and "minecraft-java-servers" in sources_out, sources_out[:400]
+            print("OK sources (catálogos públicos)")
+
+            world_list = tmp_path / "discovered.txt"
+            world_env = dict(env)
+            world_env["MCTRACKER_TIMEOUT"] = "2"
+            discovered = _run(
+                exe,
+                ["discover", "--source", "ccl", "--from-file", str(servers), "--out", str(world_list), "--json"],
+                world_env,
+            ).stdout
+            assert world_list.exists(), discovered[:400]
+            assert f"127.0.0.1:{fake.port}" in world_list.read_text(encoding="utf-8")
+            print("OK discover (guarda discovered.txt)")
+
+            world_out = _run(
+                exe,
+                ["world", "Bobycraft", "--no-refresh", "--limit", "1", "--json"],
+                world_env,
+            ).stdout
+            assert "Bobycraft" in world_out and "servers_queried" in world_out, world_out[:600]
+            print("OK world (busca en la lista mundial)")
 
             # `serve`: la web y la API deben responder con el servidor falso vivo.
             proc = subprocess.Popen(

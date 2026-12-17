@@ -195,7 +195,7 @@
 
 <!-- ================= PORTADA ================= -->
 <div class="hero wrap" id="inicio">
-  <span class="kicker">🧭 v0.6.0 · Python 3.11+ · SQLite · CLI + Web local</span>
+  <span class="kicker">🧭 v0.7.0 · Python 3.11+ · SQLite · CLI + Web local</span>
   <h1>¿En qué servidor está jugando <em>Bobycraft</em>?</h1>
   <p class="lead">
     <strong>mctracker</strong> vigila los servidores de Minecraft Java que tú elijas, apunta en una libreta
@@ -323,7 +323,7 @@
       <div class="card">
         <div class="big">📡</div>
         <h3>1. Pregunta a los servidores</h3>
-        <p>Usa el <strong>Server List Ping</strong> (el mismo protocolo que tu Minecraft al abrir la lista de servidores) para pedir estado, número de jugadores, versión, MOTD y la lista de jugadores visibles (<code>players.sample</code>).</p>
+        <p>Usa el <strong>Server List Ping</strong> (el mismo protocolo que tu Minecraft al abrir la lista de servidores) para pedir estado, número de jugadores, versión, MOTD y la lista de jugadores visibles (<code>players.sample</code>). Con <code>mctracker world</code> lo hace con <strong>todos los servidores públicos</strong> que encuentre (hasta 100 000, 100 a la vez).</p>
       </div>
       <div class="card">
         <div class="big">🗃️</div>
@@ -352,14 +352,15 @@
     <div class="note" style="margin-bottom:14px">
       <strong>⚡ ¿Sin instalar Python?</strong> Descarga el ejecutable de la última
       <a href="https://github.com/Isacrack/mctracker/releases/latest">Release</a>:
-      <code>Mctracker-0.6.0-Windows.exe</code> para Windows,
-      <code>Mctracker-0.6.0-Mac.zip</code> para macOS (Apple Silicon) y
-      <code>Mctracker-0.6.0-MacIntel.zip</code> para Mac con Intel. Llevan Python y todo lo necesario dentro.
+      <code>Mctracker-0.7.0-Windows.exe</code> para Windows,
+      <code>Mctracker-0.7.0-Mac.zip</code> para macOS (Apple Silicon) y
+      <code>Mctracker-0.7.0-MacIntel.zip</code> para Mac con Intel. Llevan Python y todo lo necesario dentro.
       Al abrirlos <strong>sin argumentos</strong> (doble clic) sale un <strong>menú interactivo dentro del
       propio ejecutable</strong>: eliges un número y pulsas Enter (Inicializar · Escanear · Vigilar cada 2 min ·
       Buscar jugador · Ver servidores · Ver jugadores · Resumen · Abrir la web local · Consultar un servidor ·
+      Buscar en todo el mundo ·
       Salir). También aceptan los mismos comandos que <code>mctracker</code> si los escribes.
-      En macOS: descomprime, <code>chmod +x Mctracker-0.6.0-Mac</code> y, si Gatekeeper lo bloquea,
+      En macOS: descomprime, <code>chmod +x Mctracker-0.7.0-Mac</code> y, si Gatekeeper lo bloquea,
       clic derecho → <strong>Abrir</strong>.
     </div>
 
@@ -377,7 +378,7 @@ cd mctracker</code></pre>
 source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 pip install -e .</code></pre>
-        <p>Comprueba que funciona: <code>mctracker --version</code> → debe decir <code>mctracker 0.6.0</code>.</p>
+        <p>Comprueba que funciona: <code>mctracker --version</code> → debe decir <code>mctracker 0.7.0</code>.</p>
       </div>
       <div class="step">
         <h3>Prepara tu lista de servidores</h3>
@@ -403,6 +404,15 @@ mctracker scan --watch --interval 120 --concurrency 5</code></pre>
 mctracker find Bobycraft, OtroJugador
 mctracker find bob --partial --history</code></pre>
         <p>O abre la web local: <code>mctracker serve --port 8000 --scan --interval 120</code> y entra en <a href="http://127.0.0.1:8000">http://127.0.0.1:8000</a>.</p>
+      </div>
+      <div class="card">
+        <div class="big">🌍</div>
+        <h3>Busca en todo el mundo</h3>
+        <p>¿Y si no sabes en qué servidor está? Descarga la lista mundial de servidores públicos y los consulta todos (hasta 100 000):</p>
+        <pre><code>mctracker world Bobycraft
+mctracker discover --limit 100000
+mctracker world Bobycraft --watch</code></pre>
+        <p>Con <code>mctracker sources</code> ves de dónde salen los servidores. En el ejecutable es la opción <strong>10</strong> del menú.</p>
       </div>
     </div>
 
@@ -432,6 +442,9 @@ mctracker find bob --partial --history</code></pre>
           <tr><td><code>mctracker stats</code></td><td>Resumen: servidores, jugadores únicos, avistamientos, último escaneo.</td></tr>
           <tr><td><code>mctracker check HOST[:PUERTO]</code></td><td>Consulta puntual de un servidor suelto, sin tocar <code>servers.txt</code>. Con <code>--save</code> lo guarda en la base de datos.</td></tr>
           <tr><td><code>mctracker menu</code></td><td>Abre el menú interactivo (lo mismo que hace el ejecutable al abrirlo sin argumentos).</td></tr>
+          <tr><td><code>mctracker world JUGADOR…</code></td><td><strong>Busca en todo el mundo</strong>: descarga los catálogos públicos (hasta 100 000 servidores), los consulta todos y te dice dónde está ese jugador. Opciones: <code>--limit</code>, <code>--source</code>, <code>--name</code>, <code>--partial</code>, <code>--watch</code>, <code>--no-refresh</code>, <code>--concurrency</code>, <code>--query-timeout</code>, <code>--json</code>.</td></tr>
+          <tr><td><code>mctracker discover</code></td><td>Descarga los catálogos públicos y guarda la lista mundial en <code>discovered.txt</code> (hasta <code>--limit</code>, por defecto todos). <code>--source</code>, <code>--from-file</code>, <code>--range</code>, <code>--out</code>.</td></tr>
+          <tr><td><code>mctracker sources</code></td><td>Lista los catálogos públicos de servidores disponibles (ccl, minecraft-java-servers, mcsrvlist…).</td></tr>
           <tr><td><code>mctracker serve</code></td><td>Arranca la API/Web local (FastAPI + Uvicorn). <code>--host</code>, <code>--port</code>, <code>--scan</code>, <code>--interval</code>.</td></tr>
         </tbody>
       </table>
@@ -641,7 +654,7 @@ pytest -q        # levantan servidores SLP falsos en 127.0.0.1, sin internet</co
 <footer>
   <div class="wrap">
     <div>
-      <strong>mctracker</strong> · v0.6.0 · Python 3.11+ · SQLite · CLI + API/Web local · <a href="https://github.com/Isacrack/mctracker">GitHub</a>
+      <strong>mctracker</strong> · v0.7.0 · Python 3.11+ · SQLite · CLI + API/Web local · <a href="https://github.com/Isacrack/mctracker">GitHub</a>
     </div>
     <div>Hecho con 🧩 para que encontrar a tus amigos sea fácil.</div>
   </div>

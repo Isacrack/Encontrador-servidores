@@ -160,78 +160,96 @@ class Database:
     async def record_scan(self, result: ScanResult) -> RecordOutcome:
         """Persiste el resultado de consultar un servidor."""
         async with self._write_tx() as conn:
-            server_id = await self._upsert_server(conn, result)
-            outcome = RecordOutcome(server_id=server_id)
+            return await self._record_scan_in_tx(conn, result)
 
-            if not result.online or result.status is None:
-                # last_sample_at = NULL: este escaneo rompe la continuidad, así que
-                # la próxima vez que se vea a alguien será una visita nueva.
-                await conn.execute(
-                    """
-                    UPDATE servers
-                       SET last_scan_at = ?, last_online = 0, last_error = ?,
-                           last_sample_at = NULL
-                     WHERE id = ?
-                    """,
-                    (result.scanned_at, result.error or "servidor no disponible", server_id),
-                )
-                return outcome
+    async def record_scans(self, results: list[ScanResult]) -> list[RecordOutcome]:
+        """Persiste varios resultados en **una sola** transacción.
 
-            snapshot = result.status
-            sample_visible = snapshot.sample_visible
+        Pensado para escaneos masivos (decenas de miles de servidores): un
+        ``COMMIT`` por lote es mucho más rápido que uno por servidor.
+        """
+        if not results:
+            return []
+        outcomes: list[RecordOutcome] = []
+        async with self._write_tx() as conn:
+            for result in results:
+                outcomes.append(await self._record_scan_in_tx(conn, result))
+        return outcomes
+
+    async def _record_scan_in_tx(self, conn: aiosqlite.Connection, result: ScanResult) -> RecordOutcome:
+        """Igual que :meth:`record_scan` pero dentro de una transacción abierta."""
+        server_id = await self._upsert_server(conn, result)
+        outcome = RecordOutcome(server_id=server_id)
+
+        if not result.online or result.status is None:
+            # last_sample_at = NULL: este escaneo rompe la continuidad, así que
+            # la próxima vez que se vea a alguien será una visita nueva.
             await conn.execute(
                 """
                 UPDATE servers
-                   SET last_scan_at = ?, last_online = 1, last_error = NULL,
-                       players_online = ?, players_max = ?, version = ?, motd = ?,
-                       latency_ms = ?, sample_hidden = ?
+                   SET last_scan_at = ?, last_online = 0, last_error = ?,
+                       last_sample_at = NULL
                  WHERE id = ?
                 """,
-                (
-                    result.scanned_at,
-                    snapshot.players_online,
-                    snapshot.players_max,
-                    snapshot.version_name,
-                    snapshot.motd,
-                    snapshot.latency_ms,
-                    0 if sample_visible else 1,
-                    server_id,
-                ),
-            )
-
-            if not sample_visible:
-                # El servidor oculta la lista: no podemos saber quién está
-                # dentro, así que no tocamos los avistamientos y rompemos la
-                # continuidad (last_sample_at = NULL).
-                await conn.execute(
-                    "UPDATE servers SET last_sample_at = NULL WHERE id = ?", (server_id,)
-                )
-                return outcome
-
-            previous_sample_at = await self._previous_sample_at(conn, server_id)
-            outcome.sample_recorded = True
-
-            for entry in snapshot.sample or ():
-                player_id = await self._resolve_player(conn, entry, result.scanned_at)
-                updated = await self._touch_or_create_sighting(
-                    conn,
-                    player_id=player_id,
-                    server_id=server_id,
-                    seen_at=result.scanned_at,
-                    previous_sample_at=previous_sample_at,
-                    gap_limit=self.gap_limit,
-                )
-                if updated:
-                    outcome.updated_sightings += 1
-                else:
-                    outcome.new_sightings += 1
-                outcome.players_recorded += 1
-
-            await conn.execute(
-                "UPDATE servers SET last_sample_at = ? WHERE id = ?",
-                (result.scanned_at, server_id),
+                (result.scanned_at, result.error or "servidor no disponible", server_id),
             )
             return outcome
+
+        snapshot = result.status
+        sample_visible = snapshot.sample_visible
+        await conn.execute(
+            """
+            UPDATE servers
+               SET last_scan_at = ?, last_online = 1, last_error = NULL,
+                   players_online = ?, players_max = ?, version = ?, motd = ?,
+                   latency_ms = ?, sample_hidden = ?
+             WHERE id = ?
+            """,
+            (
+                result.scanned_at,
+                snapshot.players_online,
+                snapshot.players_max,
+                snapshot.version_name,
+                snapshot.motd,
+                snapshot.latency_ms,
+                0 if sample_visible else 1,
+                server_id,
+            ),
+        )
+
+        if not sample_visible:
+            # El servidor oculta la lista: no podemos saber quién está
+            # dentro, así que no tocamos los avistamientos y rompemos la
+            # continuidad (last_sample_at = NULL).
+            await conn.execute(
+                "UPDATE servers SET last_sample_at = NULL WHERE id = ?", (server_id,)
+            )
+            return outcome
+
+        previous_sample_at = await self._previous_sample_at(conn, server_id)
+        outcome.sample_recorded = True
+
+        for entry in snapshot.sample or ():
+            player_id = await self._resolve_player(conn, entry, result.scanned_at)
+            updated = await self._touch_or_create_sighting(
+                conn,
+                player_id=player_id,
+                server_id=server_id,
+                seen_at=result.scanned_at,
+                previous_sample_at=previous_sample_at,
+                gap_limit=self.gap_limit,
+            )
+            if updated:
+                outcome.updated_sightings += 1
+            else:
+                outcome.new_sightings += 1
+            outcome.players_recorded += 1
+
+        await conn.execute(
+            "UPDATE servers SET last_sample_at = ? WHERE id = ?",
+            (result.scanned_at, server_id),
+        )
+        return outcome
 
     async def _upsert_server(self, conn: aiosqlite.Connection, result: ScanResult) -> int:
         target = result.target

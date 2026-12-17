@@ -16,6 +16,8 @@ from .models import RecordOutcome, ScanResult, ServerTarget
 from .servers_file import ServersFileError, load_servers_file
 
 CycleCallback = Callable[["CycleSummary"], Awaitable[None] | None]
+#: Nº de resultados que se acumulan antes de hacer COMMIT (una transacción por lote).
+DEFAULT_BATCH_SIZE = 200
 
 
 @dataclass
@@ -101,18 +103,29 @@ async def scan_forever(
     on_cycle_start: Callable[[int, int, float], None] | None = None,
     on_cycle_end: CycleCallback | None = None,
     stop_event: asyncio.Event | None = None,
+    batch_size: int = DEFAULT_BATCH_SIZE,
+    on_progress: Callable[[int, int, ScanResult], Awaitable[None] | None] | None = None,
+    massive: bool = False,
 ) -> int:
     """Ejecuta ciclos de escaneo cada ``settings.interval`` segundos.
 
     El archivo ``servers.txt`` se relee en cada ciclo, de modo que se pueden
     añadir o quitar servidores sin reiniciar el proceso.
 
+    Los resultados se guardan **en lotes** y no se acumulan en memoria, así que
+    sirve igual para 3 servidores que para 100 000.
+
     :param max_cycles: número máximo de ciclos (``None`` = ilimitado).
     :param once: ejecuta un único ciclo y termina.
+    :param on_progress: callback ``(completados, total, resultado)`` por servidor
+        (para barras de progreso; no se llama con ``massive=False`` salvo que se pase).
+    :param massive: escaneo masivo: sin lista de resultados en el resumen, ignorando
+        el parseo de etiquetas y con más concurrencia (la que ya trae ``settings``).
     :returns: número de ciclos completados.
     """
     cycles = 0
     stop = stop_event or asyncio.Event()
+    batch_size = max(1, int(batch_size))
 
     while True:
         try:
@@ -124,13 +137,16 @@ async def scan_forever(
             on_cycle_start(cycles + 1, len(targets), settings.interval)
 
         cycle_started = time.monotonic()
-        summary = await run_scan_cycle(
+        summary = await run_batched_cycle(
             db,
             targets,
             timeout=settings.timeout,
             concurrency=settings.concurrency,
             use_srv=settings.use_srv,
             parse_errors=errors,
+            batch_size=batch_size,
+            on_progress=on_progress,
+            keep_results=not massive,
         )
         cycles += 1
         if on_cycle_end is not None:
@@ -158,6 +174,76 @@ async def scan_forever(
             break
 
     return cycles
+
+
+async def run_batched_cycle(
+    db: Database,
+    targets: list[ServerTarget],
+    *,
+    timeout: float,
+    concurrency: int,
+    use_srv: bool,
+    parse_errors: list[tuple[int, str, str]] | None,
+    batch_size: int,
+    on_progress: Callable[[int, int, ScanResult], Awaitable[None] | None] | None,
+    keep_results: bool,
+) -> CycleSummary:
+    """Un ciclo guardando en lotes (sin acumular todos los resultados)."""
+    summary = CycleSummary(
+        started_at=int(time.time()),
+        finished_at=0,
+        total=len(targets),
+        parse_errors=list(parse_errors or []),
+    )
+    started_monotonic = time.monotonic()
+    pending: list[ScanResult] = []
+    completed = 0
+
+    async def flush() -> None:
+        nonlocal pending
+        if not pending:
+            return
+        outcomes = await db.record_scans(pending)
+        for outcome in outcomes:
+            summary.new_sightings += outcome.new_sightings
+            summary.updated_sightings += outcome.updated_sightings
+            summary.players_recorded += outcome.players_recorded
+        pending = []
+
+    async def handle(result: ScanResult, done: int, total: int) -> None:
+        nonlocal completed
+        completed = done
+        pending.append(result)
+        if keep_results:
+            summary.results.append(result)
+        if len(pending) >= batch_size:
+            await flush()
+        if on_progress is not None:
+            maybe = on_progress(done, total, result)
+            if asyncio.iscoroutine(maybe):
+                await maybe
+
+    await check_servers(
+        targets,
+        timeout=timeout,
+        concurrency=concurrency,
+        use_srv=use_srv,
+        on_result=handle,
+        keep_results=False,
+    )
+    await flush()
+
+    for result in summary.results:
+        if not result.online:
+            summary.offline += 1
+        else:
+            summary.online += 1
+            if result.status is not None and not result.status.sample_visible:
+                summary.sample_hidden += 1
+
+    summary.finished_at = int(time.time())
+    summary.duration_seconds = time.monotonic() - started_monotonic
+    return summary
 
 
 def describe_interval(seconds: float) -> str:
