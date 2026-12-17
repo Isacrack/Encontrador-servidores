@@ -12,6 +12,7 @@ __pycache__/
 .ruff_cache/
 build/
 dist/
+*.spec
 
 # Datos locales (la base de datos y sus ficheros WAL/SHM)
 data/

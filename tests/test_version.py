@@ -70,3 +70,30 @@ def test_pagina_pages_tiene_la_explicacion_facil_y_todas_las_secciones():
     for section_id in REQUIRED_IDS:
         assert f'id="{section_id}"' in html
     assert f"v{__version__}" in html
+
+
+# --------------------------------------------------------------------------- #
+# Ejecutables de la Release (Windows / Mac)
+# --------------------------------------------------------------------------- #
+def test_nombres_de_los_ejecutables():
+    from scripts.build_exe import asset_name, release_filename
+
+    v = __version__
+    assert asset_name(v, "Windows") == f"Mctracker{v}Windows"
+    assert release_filename(v, "Windows") == f"Mctracker{v}Windows.exe"
+    assert asset_name(v, "Mac") == f"Mctracker{v}Mac"
+    assert release_filename(v, "Mac") == f"Mctracker{v}Mac.zip"
+    assert asset_name(v, "MacIntel") == f"Mctracker{v}MacIntel"
+    assert release_filename(v, "MacIntel") == f"Mctracker{v}MacIntel.zip"
+
+
+def test_workflow_de_release_existe_y_publica_windows_y_mac():
+    workflow = Path(".github/workflows/release.yml")
+    assert workflow.exists(), "falta .github/workflows/release.yml"
+    text = workflow.read_text(encoding="utf-8")
+    assert "workflow_dispatch:" in text
+    assert "windows-latest" in text and "macos-15" in text
+    assert "actions/upload-artifact" in text
+    assert "scripts/build_exe.py" in text and "scripts/smoke_exe.py" in text
+    assert "scripts/publish_release.sh" in text
+    assert "contents: write" in text

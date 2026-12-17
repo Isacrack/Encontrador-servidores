@@ -1,0 +1,110 @@
+name: Publicar ejecutables (Release)
+
+# Crea una Release de GitHub con un ejecutable autocontenido para Windows y
+# para macOS. Los archivos se llaman Mctracker<versión><sistema>:
+#   Mctracker0.5.0Windows.exe
+#   Mctracker0.5.0Mac.zip          (Mac con chip Apple / arm64)
+#   Mctracker0.5.0MacIntel.zip     (Mac con chip Intel / x64)
+#
+# Se lanza a mano (Actions → «Publicar ejecutables (Release)» → Run workflow)
+# o al subir una etiqueta `vX.Y.Z`. La versión del nombre sale de
+# `mctracker/__init__.py` (la etiqueta y la Release se crean solas si no existen).
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Ejecutable ${{ matrix.label }}
+    runs-on: ${{ matrix.runs-on }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows
+            runs-on: windows-latest
+          - label: Mac
+            runs-on: macos-15            # Apple Silicon (arm64) → Mac
+          - label: MacIntel
+            runs-on: macos-15-intel      # Intel (x64) → MacIntel
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v4
+
+      - name: Preparar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Instalar dependencias y PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller
+
+      - name: Comprobar que la versión está sincronizada
+        run: python scripts/sync_version.py --check
+
+      - name: Calcular el nombre del archivo
+        id: asset
+        shell: bash
+        run: echo "file=$(python scripts/build_exe.py --label ${{ matrix.label }} --check)" >> "$GITHUB_OUTPUT"
+
+      - name: Construir el ejecutable
+        run: python scripts/ci_run.py "Construir el ejecutable (${{ matrix.label }})" -- python scripts/build_exe.py --label ${{ matrix.label }}
+
+      - name: Probar el ejecutable (servidor SLP falso, sin red)
+        run: python scripts/ci_run.py "Prueba de humo (${{ matrix.label }})" -- python scripts/smoke_exe.py "dist/${{ steps.asset.outputs.file }}"
+
+      - name: Guardar el ejecutable como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: exe-${{ matrix.label }}
+          path: dist/${{ steps.asset.outputs.file }}
+          if-no-files-found: error
+
+  release:
+    name: Crear la Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v4
+
+      - name: Preparar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Leer la versión del proyecto
+        id: version
+        run: |
+          python - <<'EOF' >> "$GITHUB_OUTPUT"
+          from scripts.sync_version import read_package_version
+          v = read_package_version()
+          print(f"version={v}")
+          print(f"tag=v{v}")
+          EOF
+
+      - name: Descargar los ejecutables
+        uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Crear la Release (si no existe) y subir los ejecutables
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: python scripts/ci_run.py "Publicar la Release" -- bash scripts/publish_release.sh assets

@@ -1,13 +1,14 @@
 # mctracker — Encontrador de servidores y jugadores de Minecraft
 
-**Versión 0.4.0** · Python 3.11+ · SQLite · CLI + API/Web local
+**Versión 0.5.0** · Python 3.11+ · SQLite · CLI + API/Web local
 
-**Novedades en 0.4.0**: **página web en GitHub Pages** (<https://isacrack.github.io/mctracker/>)
-autocontenida y «súper organizada», con **explicación fácil para alguien de 10 años**, guía paso a
-paso, comandos, API, sección técnica y FAQ; `scripts/check_docs.py` + hook + workflow `pages.yml`
-que mantienen la web sincronizada con la versión. Además: búsqueda de **varios jugadores a la vez**
-(`mctracker find A B`, `mctracker find A,B`, `/api/players/search`) con estado "conectado ahora",
-duración total, visitas y aviso de servidores con la lista de jugadores oculta.
+**Novedades en 0.5.0**: **Releases con ejecutables** para **Windows** y **macOS** (sin instalar
+Python): `Mctracker0.5.0Windows.exe`, `Mctracker0.5.0Mac.zip` (Apple Silicon) y
+`Mctracker0.5.0MacIntel.zip` (Intel), construidos y probados en GitHub Actions con PyInstaller
+(`scripts/build_exe.py`, `scripts/smoke_exe.py`, `.github/workflows/release.yml`). Se probaron
+antes: **página web en GitHub Pages** (<https://isacrack.github.io/mctracker/>) con la
+**explicación fácil para alguien de 10 años**, y la búsqueda de **varios jugadores a la vez**
+(`mctracker find A B`, `mctracker find A,B`, `/api/players/search`).
 
 🌐 **Página web (GitHub Pages)**: <https://isacrack.github.io/mctracker/> — incluye la explicación
 fácil para alguien de 10 años, guía paso a paso, comandos, API y FAQ.
@@ -68,9 +69,15 @@ mctracker/
 │   └── index.html           # página de GitHub Pages (autocontenida, sin dependencias)
 ├── scripts/
 │   ├── sync_version.py      # sincroniza la versión: paquete ↔ pyproject.toml ↔ README ↔ docs
-│   └── check_docs.py        # valida docs/index.html (versión, secciones, sin recursos externos)
+│   ├── check_docs.py        # valida docs/index.html (versión, secciones, sin recursos externos)
+│   ├── build_exe.py         # construye el ejecutable con PyInstaller (Mctracker<versión><SO>)
+│   ├── exe_entry.py         # punto de entrada del ejecutable
+│   ├── smoke_exe.py         # prueba de humo del ejecutable (servidor SLP falso)
+│   ├── publish_release.sh   # crea la Release y sube los ejecutables
+│   └── ci_run.py            # ejecuta comandos en CI y publica la salida como anotación si falla
 ├── .github/workflows/
-│   └── pages.yml            # publica docs/ en GitHub Pages al hacer push a main
+│   ├── pages.yml            # publica docs/ en GitHub Pages al hacer push a main
+│   └── release.yml          # construye y publica los ejecutables de Windows y macOS
 ├── .githooks/
 │   └── pre-commit           # hook opcional que ejecuta sync_version.py y check_docs.py
 ├── servers.txt              # ejemplo de lista de servidores
@@ -85,6 +92,32 @@ La base de datos se crea en `data/mctracker.db` (ignorada por git).
 ---
 
 ## 2. Instalación paso a paso
+
+### 2.1 Sin instalar Python: ejecutable para Windows y macOS (Releases)
+
+Cada versión se publica como **Release de GitHub** con ejecutables autocontenidos (llevan Python
+y todo lo necesario dentro; no hace falta instalar nada más):
+
+**<https://github.com/Isacrack/mctracker/releases/latest>**
+
+| Sistema | Archivo | Cómo usarlo |
+| --- | --- | --- |
+| Windows | `Mctracker<versión>Windows.exe` | Doble clic o `Mctracker0.5.0Windows.exe --help` en PowerShell/CMD |
+| macOS (Apple Silicon: M1–M4) | `Mctracker<versión>Mac.zip` | Descomprimir, `chmod +x Mctracker<versión>Mac` y ejecutar |
+| macOS (Intel) | `Mctracker<versión>MacIntel.zip` | Descomprimir, `chmod +x Mctracker<versión>MacIntel` y ejecutar |
+
+Los nombres de los archivos salen de la versión (p. ej. `Mctracker0.5.0Windows.exe`,
+`Mctracker0.5.0Mac.zip`). Se construyen en Windows y macOS de verdad con PyInstaller mediante
+`.github/workflows/release.yml` (Actions → **Publicar ejecutables (Release)** → *Run workflow*),
+que además prueba cada ejecutable con un servidor SLP falso antes de publicarlo.
+
+> En macOS el ejecutable no está firmado: si Gatekeeper lo bloquea, clic derecho → **Abrir**, o
+> `xattr -dr com.apple.quarantine Mctracker0.5.0Mac`.
+>
+> Los ejecutables se comportan igual que el comando `mctracker` (mismos subcomandos y opciones).
+> El archivo de datos se crea en el directorio donde los lances (`data/mctracker.db` y `servers.txt`).
+
+### 2.2 Con Python (todas las plataformas)
 
 Requisitos: **Python 3.11 o superior** (mcstatus 15 y typer lo exigen) y conexión a internet
 para instalar dependencias. En Linux/macOS:
@@ -112,7 +145,7 @@ Si prefieres no instalar el paquete, todos los comandos funcionan igual con
 Comprobar que todo está bien:
 
 ```bash
-mctracker --version                  # mctracker 0.4.0
+mctracker --version                  # mctracker 0.5.0
 mctracker --help
 ```
 
@@ -402,7 +435,45 @@ esquema SQLite, robustez, versiones, tests), FAQ y el consejo práctico.
 
 ---
 
-## 9. Explicación fácil (para alguien de 10 años)
+## 9. Ejecutables (Releases de Windows y macOS)
+
+Cada versión se publica como **Release** con ejecutables autocontenidos:
+
+- **Windows**: `Mctracker<versión>Windows.exe`
+- **macOS (Apple Silicon)**: `Mctracker<versión>Mac.zip` (dentro va `Mctracker<versión>Mac`)
+- **macOS (Intel)**: `Mctracker<versión>MacIntel.zip` (dentro va `Mctracker<versión>MacIntel`)
+
+Todos los nombres usan la versión del proyecto (`__version__`): `Mctracker0.5.0Windows.exe`,
+`Mctracker0.5.0Mac.zip`…
+
+Cómo funciona:
+
+1. `.github/workflows/release.yml` se lanza a mano (**Actions → Publicar ejecutables (Release) →
+   Run workflow**) o al subir una etiqueta `vX.Y.Z`.
+2. En un runner de Windows y en dos de macOS (arm64 e Intel) instala las dependencias y PyInstaller,
+   ejecuta `python scripts/build_exe.py --label <SO>` (genera un solo archivo con Python, las
+   librerías y la web local dentro) y lo prueba con `python scripts/smoke_exe.py` usando un servidor
+   SLP falso en `127.0.0.1` (sin red externa).
+3. El job final descarga los tres archivos y crea (o actualiza) la Release con `gh release create`
+   (`scripts/publish_release.sh`), con notas que explican cómo usar cada archivo.
+
+Para construir uno en tu máquina (mismo sistema operativo que el destino, PyInstaller no compila
+cruzado):
+
+```bash
+pip install -r requirements.txt pyinstaller
+python scripts/build_exe.py --check          # muestra el nombre del archivo que saldría
+python scripts/build_exe.py                  # crea dist/Mctracker<versión>Windows.exe o .zip
+python scripts/smoke_exe.py dist/Mctracker0.5.0Windows.exe   # prueba rápida (Linux/macOS/Windows)
+```
+
+Notas: el ejecutable se comporta igual que `mctracker` (en la ayuda siempre pone `mctracker` aunque
+el archivo se llame `Mctracker0.5.0Windows.exe`); `serve --reload` se ignora en modo ejecutable;
+la base de datos y `servers.txt` se crean en el directorio desde donde lo lances.
+
+---
+
+## 10. Explicación fácil (para alguien de 10 años)
 
 Imagina que **Minecraft** es un montón de **parques** (servidores) donde la gente entra a jugar.
 Tú no puedes estar mirando todos los parques a la vez… pero **mctracker** sí: es como un robot

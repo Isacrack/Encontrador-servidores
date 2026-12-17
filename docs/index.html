@@ -195,7 +195,7 @@
 
 <!-- ================= PORTADA ================= -->
 <div class="hero wrap" id="inicio">
-  <span class="kicker">🧭 v0.4.0 · Python 3.11+ · SQLite · CLI + Web local</span>
+  <span class="kicker">🧭 v0.5.0 · Python 3.11+ · SQLite · CLI + Web local</span>
   <h1>¿En qué servidor está jugando <em>Bobycraft</em>?</h1>
   <p class="lead">
     <strong>mctracker</strong> vigila los servidores de Minecraft Java que tú elijas, apunta en una libreta
@@ -205,6 +205,7 @@
   </p>
   <div class="cta">
     <a class="btn primary" href="#empezar">🚀 Cómo empezar en 5 pasos</a>
+    <a class="btn ghost" href="https://github.com/Isacrack/mctracker/releases/latest">⬇️ Descargar para Windows / Mac</a>
     <a class="btn ghost" href="#facil">🧒 Explicación para alguien de 10 años</a>
     <a class="btn ghost" href="https://github.com/Isacrack/mctracker">📦 Código en GitHub</a>
   </div>
@@ -348,6 +349,17 @@
     <div class="section-head"><span class="num">GUÍA</span><h2>Empezar en 5 pasos</h2></div>
     <p class="sub">Necesitas <strong>Python 3.11 o superior</strong>. En Linux, macOS o Windows (PowerShell).</p>
 
+    <div class="note" style="margin-bottom:14px">
+      <strong>⚡ ¿Sin instalar Python?</strong> Descarga el ejecutable de la última
+      <a href="https://github.com/Isacrack/mctracker/releases/latest">Release</a>:
+      <code>Mctracker0.5.0Windows.exe</code> para Windows,
+      <code>Mctracker0.5.0Mac.zip</code> para macOS (Apple Silicon) y
+      <code>Mctracker0.5.0MacIntel.zip</code> para Mac con Intel. Llevan Python y todo lo necesario dentro;
+      se usan igual que <code>mctracker</code> (por ejemplo <code>Mctracker0.5.0Windows.exe scan --watch</code>).
+      En macOS: descomprime, <code>chmod +x Mctracker0.5.0Mac</code> y, si Gatekeeper lo bloquea,
+      clic derecho → <strong>Abrir</strong>.
+    </div>
+
     <div class="steps">
       <div class="step">
         <h3>Descarga el proyecto</h3>
@@ -362,7 +374,7 @@ cd mctracker</code></pre>
 source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 pip install -e .</code></pre>
-        <p>Comprueba que funciona: <code>mctracker --version</code> → debe decir <code>mctracker 0.4.0</code>.</p>
+        <p>Comprueba que funciona: <code>mctracker --version</code> → debe decir <code>mctracker 0.5.0</code>.</p>
       </div>
       <div class="step">
         <h3>Prepara tu lista de servidores</h3>
@@ -520,7 +532,8 @@ curl -X POST 'http://127.0.0.1:8000/api/scan'</code></pre>
 │   ├── scanner.py        # ciclo de escaneo y modo --watch
 │   ├── formatting.py     # fechas/duraciones legibles
 │   └── web/              # app.py (FastAPI) + static/index.html
-├── scripts/sync_version.py
+├── scripts/           # sync_version, check_docs, build_exe, smoke_exe, publish_release
+├── .github/workflows/ # pages.yml (web) y release.yml (ejecutables Win/Mac)
 ├── .githooks/pre-commit
 ├── tests/                # pytest con servidores SLP falsos locales
 ├── servers.txt · requirements.txt · pyproject.toml
@@ -623,7 +636,7 @@ pytest -q        # levantan servidores SLP falsos en 127.0.0.1, sin internet</co
 <footer>
   <div class="wrap">
     <div>
-      <strong>mctracker</strong> · v0.4.0 · Python 3.11+ · SQLite · CLI + API/Web local · <a href="https://github.com/Isacrack/mctracker">GitHub</a>
+      <strong>mctracker</strong> · v0.5.0 · Python 3.11+ · SQLite · CLI + API/Web local · <a href="https://github.com/Isacrack/mctracker">GitHub</a>
     </div>
     <div>Hecho con 🧩 para que encontrar a tus amigos sea fácil.</div>
   </div>
