@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json as jsonlib
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -793,6 +794,17 @@ def check(
         console.print(f"[green]Guardado[/green] en {s.db_path}")
 
 
+def apply_web_env(settings: Settings, *, with_scan: bool) -> None:
+    """Exporta la configuración al entorno que lee la app web (``MCTRACKER_*``)."""
+    os.environ["MCTRACKER_DB"] = str(settings.db_path)
+    os.environ["MCTRACKER_SERVERS"] = str(settings.servers_path)
+    os.environ["MCTRACKER_TIMEOUT"] = str(settings.timeout)
+    os.environ["MCTRACKER_CONCURRENCY"] = str(settings.concurrency)
+    os.environ["MCTRACKER_INTERVAL"] = str(settings.interval)
+    os.environ["MCTRACKER_SRV"] = "1" if settings.use_srv else "0"
+    os.environ["MCTRACKER_SCAN_ON_START"] = "1" if with_scan else "0"
+
+
 @app.command()
 def serve(
     ctx: typer.Context,
@@ -808,19 +820,12 @@ def serve(
 ) -> None:
     """Arranca la API/Web local con FastAPI y Uvicorn."""
     state = _state(ctx)
-    import os
 
     settings = state.settings
     if interval is not None:
         settings = settings.with_overrides(interval=interval)
 
-    os.environ["MCTRACKER_DB"] = str(settings.db_path)
-    os.environ["MCTRACKER_SERVERS"] = str(settings.servers_path)
-    os.environ["MCTRACKER_TIMEOUT"] = str(settings.timeout)
-    os.environ["MCTRACKER_CONCURRENCY"] = str(settings.concurrency)
-    os.environ["MCTRACKER_INTERVAL"] = str(settings.interval)
-    os.environ["MCTRACKER_SRV"] = "1" if settings.use_srv else "0"
-    os.environ["MCTRACKER_SCAN_ON_START"] = "1" if with_scan else "0"
+    apply_web_env(settings, with_scan=with_scan)
 
     try:
         import uvicorn
@@ -846,3 +851,12 @@ def serve(
         uvicorn.run(web_app, host=host, port=port, log_level="info")
     else:
         uvicorn.run("mctracker.web.app:app", host=host, port=port, reload=reload, log_level="info")
+
+
+@app.command()
+def menu(ctx: typer.Context) -> None:
+    """Abre el menú interactivo (pensado para el ejecutable: sin escribir comandos)."""
+    state = _state(ctx)
+    from .menu import run_menu
+
+    raise typer.Exit(code=run_menu(state.settings))

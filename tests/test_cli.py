@@ -485,3 +485,135 @@ async def test_api_players_search_no_duplica_jugador(api_client):
     data = r.json()
     assert [len(x["players"]) for x in data["results"]] == [1, 0]
     assert data["found_players"] == 1
+
+
+# --------------------------------------------------------------------------- #
+# Menú interactivo (pensado para el ejecutable)
+# --------------------------------------------------------------------------- #
+def test_menu_lista_todas_las_opciones_y_sale(tmp_path: Path):
+    import io
+
+    from rich.console import Console
+
+    from mctracker.config import resolve_settings
+    from mctracker.menu import MENU_ITEMS, render_menu, run_menu
+
+    settings = resolve_settings(db=tmp_path / "m.db", servers=tmp_path / "servers.txt")
+    render = Console(file=io.StringIO(), width=140)
+    render.print(render_menu(settings))
+    rendered = render.file.getvalue()
+    for _key, title, _desc in MENU_ITEMS:
+        assert title in rendered, f"falta '{title}' en el menú"
+    assert str(settings.db_path) in rendered and str(settings.servers_path) in rendered
+
+    console = Console(file=io.StringIO(), width=140, force_terminal=False)
+    answers = iter(["99", "0"])
+    console.input = lambda *a, **k: next(answers)  # type: ignore[method-assign]
+    assert run_menu(settings, console=console) == 0
+    out = console.file.getvalue()
+    assert "Hasta luego" in out and "menú" in out
+
+
+def test_menu_inicializa_y_muestra_resumen(tmp_path: Path, capsys):
+    import io
+
+    from rich.console import Console
+
+    from mctracker.config import resolve_settings
+    from mctracker.menu import run_menu
+
+    settings = resolve_settings(db=tmp_path / "data" / "m.db", servers=tmp_path / "servers.txt")
+    console = Console(file=io.StringIO(), width=140, force_terminal=False)
+    answers = iter(["1", "7", "5", "6", "0"])
+    console.input = lambda *a, **k: next(answers)  # type: ignore[method-assign]
+    assert run_menu(settings, console=console) == 0
+    out = console.file.getvalue() + capsys.readouterr().out
+    assert settings.db_path.exists(), "la opción 1 debe crear la base de datos"
+    assert settings.servers_path.exists(), "la opción 1 debe crear servers.txt"
+    assert "Resumen" in out and "Todavía no hay servidores" in out
+
+
+def test_menu_opcion_invalida_y_busqueda_de_jugador(tmp_path: Path, capsys):
+    import asyncio
+    import io
+    import time
+
+    from rich.console import Console
+
+    from mctracker.config import resolve_settings
+    from mctracker.database import Database
+    from mctracker.menu import run_menu
+
+    settings = resolve_settings(db=tmp_path / "m.db", servers=tmp_path / "servers.txt", timeout=1.5)
+
+    async def seed() -> None:
+        async with Database(settings.db_path, gap_limit=settings.gap_limit) as db:
+            now = int(time.time()) - 120
+            snapshot = StatusSnapshot(
+                players_online=1,
+                players_max=20,
+                sample=(SamplePlayer("Bobycraft", BOBY),),
+                version_name="1.20.4",
+                motd="MOTD",
+                latency_ms=5.0,
+                source="test",
+            )
+            await db.record_scan(
+                ScanResult(
+                    target=ServerTarget("mc.ejemplo.net", 25565, label="Ejemplo"),
+                    online=True,
+                    scanned_at=now,
+                    resolved_host="mc.ejemplo.net",
+                    resolved_port=25565,
+                    status=snapshot,
+                )
+            )
+
+    asyncio.run(seed())
+    console = Console(file=io.StringIO(), width=140, force_terminal=False)
+    answers = iter(["42", "4", "Bobycraft", "0"])
+    console.input = lambda *a, **k: next(answers)  # type: ignore[method-assign]
+    assert run_menu(settings, console=console) == 0
+    out = console.file.getvalue() + capsys.readouterr().out
+    assert "Opción no válida" in out, "una opción fuera de rango debe avisar y volver al menú"
+    assert "Bobycraft" in out and "mc.ejemplo.net" in out
+
+
+def test_comando_menu_existe_en_la_cli():
+    r = runner.invoke(app, ["--help"])
+    assert r.exit_code == 0
+    assert "menu" in r.output
+
+
+def test_ejecutable_sin_argumentos_abre_el_menu(monkeypatch):
+    """El ejecutable congelado sin argumentos abre el menú (no la ayuda)."""
+    import sys
+
+    from scripts import exe_entry
+
+    called = {"menu": 0, "cli": 0}
+
+    def fake_menu() -> int:
+        called["menu"] += 1
+        return 0
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "argv", ["Mctracker-0.6.0-Windows.exe"])
+    monkeypatch.setattr(exe_entry, "_run_menu", fake_menu)
+    monkeypatch.setattr(exe_entry, "_pause", lambda *_: None)
+    with pytest.raises(SystemExit) as excinfo:
+        exe_entry.main()
+    assert excinfo.value.code == 0
+    assert called["menu"] == 1
+
+    # Con argumentos sí se comporta como la CLI (sin tocar el menú).
+    monkeypatch.setattr(sys, "argv", ["Mctracker-0.6.0-Windows.exe", "--version"])
+    seen: dict[str, object] = {}
+
+    def fake_app(*, prog_name=None, **kwargs):
+        seen["prog_name"] = prog_name
+
+    monkeypatch.setattr(exe_entry, "app", fake_app)
+    exe_entry.main()
+    assert seen["prog_name"] == "mctracker"
+    assert called["menu"] == 1

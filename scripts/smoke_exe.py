@@ -7,7 +7,7 @@ un usuario: ``--version``, ``--help``, ``scan --once``, ``find``, ``check``,
 
 Uso::
 
-    python scripts/smoke_exe.py dist/Mctracker0.5.0Windows.exe
+    python scripts/smoke_exe.py dist/Mctracker-0.6.0-Windows.exe
 """
 
 from __future__ import annotations
@@ -38,13 +38,14 @@ def _unpack_if_zip(path: Path) -> Path:
     import stat
     import zipfile
 
-    target = path.with_suffix("")  # dist/Mctracker0.5.0Mac.zip → dist/Mctracker0.5.0Mac
+    target = path.with_suffix("")  # valor provisional si el ZIP solo tuviera el binario
     with zipfile.ZipFile(path) as zf:
         names = [n for n in zf.namelist() if not n.endswith("/")]
         if not names:
             raise SystemExit(f"El ZIP está vacío: {path}")
         # El ejecutable es el archivo sin extensión dentro del ZIP (o el primero).
         binary_name = next((n for n in names if Path(n).suffix == ""), names[0])
+        target = path.with_name(binary_name)  # conserva el nombre real: Mctracker-0.6.0-Mac
         target.write_bytes(zf.read(binary_name))
     target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     print(f"OK ZIP descomprimido → {target.name}")
@@ -121,6 +122,17 @@ def main(argv: list[str] | None = None) -> int:
     help_text = _run(exe, ["--help"], os.environ, timeout=TIMEOUT_VERSION).stdout
     assert "scan" in help_text and "find" in help_text and "serve" in help_text, help_text[:500]
     print("OK --help lista los subcomandos")
+
+    # Sin argumentos, el ejecutable abre el menú interactivo (doble clic en Windows/macOS).
+    menu_proc = subprocess.run(
+        [str(exe)], input="0\n", capture_output=True, text=True, encoding="utf-8", errors="replace",
+        timeout=TIMEOUT_CMD, env=os.environ,
+    )
+    menu_out = (menu_proc.stdout or "") + (menu_proc.stderr or "")
+    assert menu_proc.returncode == 0, f"el menú devolvió {menu_proc.returncode}: {menu_out[-800:]}"
+    for word in ("menú", "Inicializar", "Buscar jugador", "Salir"):
+        assert word in menu_out, f"falta {word!r} en el menú: {menu_out[:800]}"
+    print("OK menú interactivo (sin argumentos)")
 
     with tempfile.TemporaryDirectory(prefix="mctracker-smoke-", ignore_cleanup_errors=True) as tmp:
         tmp_path = Path(tmp)

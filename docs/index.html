@@ -195,7 +195,7 @@
 
 <!-- ================= PORTADA ================= -->
 <div class="hero wrap" id="inicio">
-  <span class="kicker">🧭 v0.5.0 · Python 3.11+ · SQLite · CLI + Web local</span>
+  <span class="kicker">🧭 v0.6.0 · Python 3.11+ · SQLite · CLI + Web local</span>
   <h1>¿En qué servidor está jugando <em>Bobycraft</em>?</h1>
   <p class="lead">
     <strong>mctracker</strong> vigila los servidores de Minecraft Java que tú elijas, apunta en una libreta
@@ -352,11 +352,14 @@
     <div class="note" style="margin-bottom:14px">
       <strong>⚡ ¿Sin instalar Python?</strong> Descarga el ejecutable de la última
       <a href="https://github.com/Isacrack/mctracker/releases/latest">Release</a>:
-      <code>Mctracker0.5.0Windows.exe</code> para Windows,
-      <code>Mctracker0.5.0Mac.zip</code> para macOS (Apple Silicon) y
-      <code>Mctracker0.5.0MacIntel.zip</code> para Mac con Intel. Llevan Python y todo lo necesario dentro;
-      se usan igual que <code>mctracker</code> (por ejemplo <code>Mctracker0.5.0Windows.exe scan --watch</code>).
-      En macOS: descomprime, <code>chmod +x Mctracker0.5.0Mac</code> y, si Gatekeeper lo bloquea,
+      <code>Mctracker-0.6.0-Windows.exe</code> para Windows,
+      <code>Mctracker-0.6.0-Mac.zip</code> para macOS (Apple Silicon) y
+      <code>Mctracker-0.6.0-MacIntel.zip</code> para Mac con Intel. Llevan Python y todo lo necesario dentro.
+      Al abrirlos <strong>sin argumentos</strong> (doble clic) sale un <strong>menú interactivo dentro del
+      propio ejecutable</strong>: eliges un número y pulsas Enter (Inicializar · Escanear · Vigilar cada 2 min ·
+      Buscar jugador · Ver servidores · Ver jugadores · Resumen · Abrir la web local · Consultar un servidor ·
+      Salir). También aceptan los mismos comandos que <code>mctracker</code> si los escribes.
+      En macOS: descomprime, <code>chmod +x Mctracker-0.6.0-Mac</code> y, si Gatekeeper lo bloquea,
       clic derecho → <strong>Abrir</strong>.
     </div>
 
@@ -374,7 +377,7 @@ cd mctracker</code></pre>
 source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 pip install -e .</code></pre>
-        <p>Comprueba que funciona: <code>mctracker --version</code> → debe decir <code>mctracker 0.5.0</code>.</p>
+        <p>Comprueba que funciona: <code>mctracker --version</code> → debe decir <code>mctracker 0.6.0</code>.</p>
       </div>
       <div class="step">
         <h3>Prepara tu lista de servidores</h3>
@@ -428,6 +431,7 @@ mctracker find bob --partial --history</code></pre>
           <tr><td><code>mctracker server DIRECCIÓN</code></td><td>Jugadores vistos en un servidor concreto, con primera/última visita y visitas.</td></tr>
           <tr><td><code>mctracker stats</code></td><td>Resumen: servidores, jugadores únicos, avistamientos, último escaneo.</td></tr>
           <tr><td><code>mctracker check HOST[:PUERTO]</code></td><td>Consulta puntual de un servidor suelto, sin tocar <code>servers.txt</code>. Con <code>--save</code> lo guarda en la base de datos.</td></tr>
+          <tr><td><code>mctracker menu</code></td><td>Abre el menú interactivo (lo mismo que hace el ejecutable al abrirlo sin argumentos).</td></tr>
           <tr><td><code>mctracker serve</code></td><td>Arranca la API/Web local (FastAPI + Uvicorn). <code>--host</code>, <code>--port</code>, <code>--scan</code>, <code>--interval</code>.</td></tr>
         </tbody>
       </table>
@@ -531,6 +535,7 @@ curl -X POST 'http://127.0.0.1:8000/api/scan'</code></pre>
 │   ├── database.py       # SQLite (aiosqlite)
 │   ├── scanner.py        # ciclo de escaneo y modo --watch
 │   ├── formatting.py     # fechas/duraciones legibles
+│   ├── menu.py           # menú interactivo (el ejecutable lo abre sin argumentos)
 │   └── web/              # app.py (FastAPI) + static/index.html
 ├── scripts/           # sync_version, check_docs, build_exe, smoke_exe, publish_release
 ├── .github/workflows/ # pages.yml (web) y release.yml (ejecutables Win/Mac)
@@ -636,7 +641,7 @@ pytest -q        # levantan servidores SLP falsos en 127.0.0.1, sin internet</co
 <footer>
   <div class="wrap">
     <div>
-      <strong>mctracker</strong> · v0.5.0 · Python 3.11+ · SQLite · CLI + API/Web local · <a href="https://github.com/Isacrack/mctracker">GitHub</a>
+      <strong>mctracker</strong> · v0.6.0 · Python 3.11+ · SQLite · CLI + API/Web local · <a href="https://github.com/Isacrack/mctracker">GitHub</a>
     </div>
     <div>Hecho con 🧩 para que encontrar a tus amigos sea fácil.</div>
   </div>
