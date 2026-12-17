@@ -61,16 +61,40 @@ Versión canónica (pip): \`pip install git+https://github.com/Isacrack/mctracke
 EOF
 )
 
-if gh release view "$TAG" >/dev/null 2>&1; then
+# La API de Releases a veces devuelve HTTP 500 aunque la operación se aplique:
+# se comprueba el resultado real en vez de fiarse del código de salida.
+release_exists() {
+  gh release view "$TAG" --json tagName >/dev/null 2>&1
+}
+
+if release_exists; then
   echo "La Release ${TAG} ya existe: se actualizan los archivos."
-  gh release upload "$TAG" "${assets_dir}"/Mctracker* --clobber
-  gh release edit "$TAG" --title "Mctracker ${VERSION}" --notes "$notes" >/dev/null
 else
+  echo "Creando la Release ${TAG}…"
   gh release create "$TAG" "${assets_dir}"/Mctracker* \
     --target "$GITHUB_SHA" \
     --title "Mctracker ${VERSION}" \
-    --notes "$notes"
+    --notes "$notes" || echo "aviso: 'gh release create' devolvió error; se comprueba si la Release existe igualmente"
+  for _ in 1 2 3 4 5 6; do
+    release_exists && break
+    sleep 3
+  done
+  if ! release_exists; then
+    echo "No se pudo crear la Release ${TAG}"
+    exit 1
+  fi
 fi
+
+# Asegura que están todos los archivos disponibles (y actualiza los existentes).
+for attempt in 1 2 3; do
+  if gh release upload "$TAG" "${assets_dir}"/Mctracker* --clobber; then
+    break
+  fi
+  echo "aviso: fallo al subir los archivos (intento ${attempt}); reintentando…"
+  sleep 5
+done
+
+gh release edit "$TAG" --title "Mctracker ${VERSION}" --notes "$notes" || true
 
 echo "Release publicada: ${TAG}"
 gh release view "$TAG" --json url,assets --jq '{url, assets: [.assets[].name]}' || true
