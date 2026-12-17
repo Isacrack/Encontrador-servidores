@@ -97,3 +97,11 @@ def test_workflow_de_release_existe_y_publica_windows_y_mac():
     assert "scripts/build_exe.py" in text and "scripts/smoke_exe.py" in text
     assert "scripts/publish_release.sh" in text
     assert "contents: write" in text
+
+
+def test_index_raiz_redirige_a_la_pagina_de_docs():
+    from scripts.check_docs import ROOT_INDEX
+
+    assert ROOT_INDEX.exists(), "falta index.html en la raíz"
+    html = ROOT_INDEX.read_text(encoding="utf-8")
+    assert "docs/index.html" in html

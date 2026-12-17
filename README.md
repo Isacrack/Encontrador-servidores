@@ -107,7 +107,9 @@ y todo lo necesario dentro; no hace falta instalar nada más):
 | macOS (Intel) | `Mctracker<versión>MacIntel.zip` | Descomprimir, `chmod +x Mctracker<versión>MacIntel` y ejecutar |
 
 Los nombres de los archivos salen de la versión (p. ej. `Mctracker0.5.0Windows.exe`,
-`Mctracker0.5.0Mac.zip`). Se construyen en Windows y macOS de verdad con PyInstaller mediante
+`Mctracker0.5.0Mac.zip`). Ya están publicados en
+<https://github.com/Isacrack/mctracker/releases/tag/v0.5.0>. Se construyen en Windows y macOS de
+verdad con PyInstaller mediante
 `.github/workflows/release.yml` (Actions → **Publicar ejecutables (Release)** → *Run workflow*),
 que además prueba cada ejecutable con un servidor SLP falso antes de publicarlo.
 
@@ -427,9 +429,9 @@ esquema SQLite, robustez, versiones, tests), FAQ y el consejo práctico.
 
 - Fuente: `docs/index.html`. Para verla en local: abre el archivo en el navegador o
   `python -m http.server -d docs 8000`.
-- Se publica sola al hacer push a `main` con `.github/workflows/pages.yml`
-  (**Settings → Pages → Source: GitHub Actions** debe estar seleccionado una vez en el repo; hasta
-  entonces el workflow no falla: avisa con un ⚠️ y un resumen indicando ese paso).
+- Se publica sola al hacer push a `main` con `.github/workflows/pages.yml`, y `index.html` en la
+  raíz redirige a `docs/index.html` (así funciona tanto con *Source: GitHub Actions* como con el
+  modo clásico «Deploy from a branch: main / (root)»).
 - La versión de la página se mantiene sincronizada con `scripts/sync_version.py` y se valida con
   `python scripts/check_docs.py`.
 

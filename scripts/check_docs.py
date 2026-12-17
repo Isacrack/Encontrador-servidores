@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT))
 from scripts.sync_version import read_package_version  # noqa: E402
 
 PAGE = ROOT / "docs" / "index.html"
+ROOT_INDEX = ROOT / "index.html"
 
 #: Versión de la página en todas sus formas: ``v0.4.0`` y ``mctracker 0.4.0``.
 PAGE_VERSION_RE = re.compile(r"(?P<prefix>\bv|mctracker\s+)(?P<version>\d+\.\d+\.\d+)")
@@ -68,6 +69,17 @@ def check() -> list[str]:
 
     if "Explicación fácil" not in html:
         problems.append("docs/index.html no incluye la 'Explicación fácil'")
+
+    # GitHub Pages en modo «legacy» (rama main, raíz) sirve este index.html:
+    # debe redirigir a docs/index.html sin cargar nada externo.
+    if not ROOT_INDEX.exists():
+        problems.append("falta index.html en la raíz (redirige a docs/index.html)")
+    else:
+        root_html = ROOT_INDEX.read_text(encoding="utf-8")
+        if "docs/index.html" not in root_html:
+            problems.append("index.html de la raíz no redirige a docs/index.html")
+        if EXTERNAL_RESOURCE_RE.search(root_html):
+            problems.append("index.html de la raíz carga algún recurso externo")
     return problems
 
 
