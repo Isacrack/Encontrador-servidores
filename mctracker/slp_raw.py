@@ -18,7 +18,7 @@ from .models import SamplePlayer, StatusSnapshot
 from .normalize import sanitize_sample
 
 MAX_PACKET_SIZE = 2 * 1024 * 1024  # 2 MiB, de sobra para una respuesta de estado
-DEFAULT_PROTOCOL_VERSION = 765  # 1.20.4; los servidores aceptan cualquier versión para el status
+DEFAULT_PROTOCOL_VERSION = 778  # Minecraft 26.4 (dic. 2026); vale cualquier versión para el status
 
 
 class SLPError(Exception):

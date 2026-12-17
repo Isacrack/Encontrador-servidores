@@ -617,3 +617,356 @@ def test_cli_discover_full_genera_ipv4_publicas(tmp_path: Path):
     assert "1.0.0.0:25565" in out and "1.0.0.3:25565" in out
     payload = json.loads(r.output[r.output.index("{") :])
     assert payload["total"] == 4
+
+
+# --------------------------------------------------------------------------- #
+# 0.9.0: fuentes nuevas, respuestas raras, TLS caducado y versión moderna
+# --------------------------------------------------------------------------- #
+def test_fuente_minehut_usa_el_nombre_como_subdominio():
+    """Minehut: cada servidor es <nombre>.minehut.gg (una sola llamada a la API)."""
+    source = resolve_source("minehut")
+    calls: list[str] = []
+
+    def fake_fetch(url: str, timeout: float = 0, **_: Any) -> HttpResult:
+        calls.append(url)
+        return _json_result(
+            url,
+            {
+                "servers": [
+                    {"name": "TechMines", "motd": "BOX PVP", "maxPlayers": 500},
+                    {"name": "unstablegamz"},
+                    {"name": "ya.con.punto.net"},
+                    {"name": "con espacio"},
+                    {"name": "Malo!", "port": 25565},
+                ],
+                "total_servers": 5,
+            },
+        )
+
+    entries, stats = source.collect(fetch_fn=fake_fetch, sleep=lambda *_: None)
+    assert stats.error is None
+    assert len(calls) == 1  # la API devuelve todos los públicos de una vez
+    assert [e.address for e in entries] == [
+        "techmines.minehut.gg:25565",
+        "unstablegamz.minehut.gg:25565",
+        "ya.con.punto.net:25565",
+    ]
+    assert source.host_suffix == ".minehut.gg"
+    assert source_ids_argument("hosting") == ["minehut"]
+    assert "minehut" in source_ids_argument("all")
+
+
+def test_fuente_breakblocks_lee_address_y_pagina_por_displayed():
+    """BreakBlocks devuelve «address» (no «ip») y no trae totalPages."""
+    source = resolve_source("breakblocks")
+    pages = {"n": 0}
+
+    def fake_fetch(url: str, timeout: float = 0, **_: Any) -> HttpResult:
+        pages["n"] += 1
+        n = pages["n"]
+        return _json_result(
+            url,
+            {
+                "displayed": 2,
+                "total": 6,
+                "results": [
+                    {"address": f"178.33.226.{n}", "port": 25565, "version": "Paper 1.21.11"},
+                    {"address": f"play.bb{n}.test", "port": 25570},
+                ],
+            },
+        )
+
+    entries, stats = source.collect(limit=10, fetch_fn=fake_fetch, sleep=lambda *_: None)
+    assert stats.error is None
+    assert [e.address for e in entries] == [
+        "178.33.226.1:25565",
+        "play.bb1.test:25570",
+        "178.33.226.2:25565",
+        "play.bb2.test:25570",
+        "178.33.226.3:25565",
+        "play.bb3.test:25570",
+    ]
+    assert stats.pages == 3
+
+
+def test_fuente_minescan_tolera_texto_y_avisa():
+    """MineScan devuelve «minescan is dead :(»: aviso con texto, no error críptico."""
+    source = resolve_source("minescan")
+    assert source.tolerate_text is True
+
+    def fake_fetch(url: str, timeout: float = 0, **_: Any) -> HttpResult:
+        return HttpResult(status=200, url=url, body=b"minescan is dead :(")
+
+    entries, stats = source.collect(limit=10, fetch_fn=fake_fetch, sleep=lambda *_: None)
+    assert entries == []
+    assert "respuesta no JSON" in (stats.error or "")
+    assert "minescan is dead" in (stats.error or "")
+
+
+def test_fuente_tolera_texto_con_direcciones():
+    """Si una API caída devuelve HTML con host:puerto, se aprovechan igual."""
+
+    def fake_fetch(url: str, timeout: float = 0, **_: Any) -> HttpResult:
+        return HttpResult(
+            status=200,
+            url=url,
+            body=b"<html><body>play.caido.net:25570 y mc.otro.org</body></html>",
+        )
+
+    src = CatalogSource(
+        id="texto",
+        name="Texto",
+        url=lambda page, per: "https://api.test/servers",
+        items=lambda data: data.get("servers"),
+        pages=lambda data: 1,
+        entry_fields=lambda row: (row.get("host"), row.get("port", 25565), None),
+        tolerate_text=True,
+        max_pages=1,
+    )
+    entries, stats = src.collect(fetch_fn=fake_fetch)
+    assert stats.error is None
+    assert [e.address for e in entries] == ["play.caido.net:25570", "mc.otro.org:25565"]
+
+
+def test_fuente_ccl_prueba_master_y_main():
+    """El catálogo CCL vive en la rama master; main queda como alternativa."""
+    source = resolve_source("ccl")
+    first = source.url(1, 10)
+    assert "/master/" in first
+    assert any("/main/" in alt(1, 10) for alt in source.extra_urls)
+
+    tried: list[str] = []
+
+    def fake_fetch(url: str, timeout: float = 0, **_: Any) -> HttpResult:
+        tried.append(url)
+        if "/master/" in url:
+            raise HttpError(f"HTTP 404 en {url}")
+        return _json_result(url, {"servers": [{"address": "play.mundo.net:25565"}]})
+
+    entries, stats = source.collect(fetch_fn=fake_fetch)
+    assert stats.error is None
+    assert len(tried) == 2
+    assert [e.address for e in entries] == ["play.mundo.net:25565"]
+
+
+def test_fuente_con_lista_json_directa_y_anidada():
+    """Respuestas con forma distinta (lista suelta, data.servers…)."""
+    src = CatalogSource(
+        id="rara",
+        name="Rara",
+        url=lambda page, per: "https://api.test/rara",
+        items=lambda data: data.get("servers"),
+        pages=lambda data: 1,
+        entry_fields=lambda row: (row.get("host") or row.get("serverIp"), row.get("port", 25565), None),
+        max_pages=1,
+    )
+
+    def list_fetch(url: str, timeout: float = 0, **_: Any) -> HttpResult:
+        return _json_result(url, [{"host": "lista.suelta.net"}])
+
+    entries, stats = src.collect(fetch_fn=list_fetch)
+    assert [e.address for e in entries] == ["lista.suelta.net:25565"] and stats.error is None
+
+    def nested_fetch(url: str, timeout: float = 0, **_: Any) -> HttpResult:
+        return _json_result(url, {"data": {"servers": [{"serverIp": "anidado.net"}]}})
+
+    entries2, stats2 = src.collect(fetch_fn=nested_fetch)
+    assert [e.address for e in entries2] == ["anidado.net:25565"] and stats2.error is None
+
+
+def test_fuente_paginada_avisa_si_hay_mas_paginas():
+    """Si el tope de páginas corta un catálogo más largo, se marca «hay más»."""
+
+    def fake_fetch(url: str, timeout: float = 0, **_: Any) -> HttpResult:
+        page = int(url.rsplit("page=", 1)[1])
+        return _json_result(url, {"items": [{"host": f"mc{page}.test.net"}], "pages": 5})
+
+    entries, stats = _fake_source(max_pages=2).collect(fetch_fn=fake_fetch)
+    assert len(entries) == 2
+    assert stats.truncated is True
+
+    complete, stats2 = _fake_source(max_pages=10).collect(fetch_fn=fake_fetch)
+    assert len(complete) == 5 and stats2.truncated is False
+
+
+# --------------------------------------------------------------------------- #
+# TLS caducado (opt-in, nunca en silencio)
+# --------------------------------------------------------------------------- #
+def test_tls_caducado_solo_se_acepta_en_lecturas_publicas(monkeypatch):
+    import ssl
+    import urllib.error
+
+    assert httpclient.is_cert_error(ssl.SSLCertVerificationError("certificate has expired"))
+    assert httpclient.is_cert_error(urllib.error.URLError("CERTIFICATE_VERIFY_FAILED: certificate has expired"))
+    assert not httpclient.is_cert_error(OSError("conexión rechazada"))
+
+    monkeypatch.delenv("MCTRACKER_TLS_INSECURE", raising=False)
+    monkeypatch.delenv("MCTRACKER_TLS_STRICT", raising=False)
+    assert httpclient.insecure_tls_enabled() is False
+    assert httpclient.strict_tls_enabled() is False
+    monkeypatch.setenv("MCTRACKER_TLS_INSECURE", "1")
+    assert httpclient.insecure_tls_enabled() is True
+    monkeypatch.setenv("MCTRACKER_TLS_STRICT", "sí")
+    assert httpclient.strict_tls_enabled() is True
+
+    ctx = httpclient._ssl_context(True)
+    assert ctx.verify_mode == ssl.CERT_NONE and ctx.check_hostname is False
+    monkeypatch.delenv("MCTRACKER_TLS_INSECURE", raising=False)
+    strict = httpclient._ssl_context(False)
+    assert strict.verify_mode == ssl.CERT_REQUIRED
+
+
+def test_fetch_reintenta_sin_verificar_solo_si_no_hay_credenciales(monkeypatch):
+    import urllib.error
+
+    monkeypatch.delenv("MCTRACKER_TLS_STRICT", raising=False)
+    monkeypatch.delenv("MCTRACKER_TLS_INSECURE", raising=False)
+    class FakeResponse:
+        status = 200
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_: object):
+            return False
+
+        def read(self, _n: int = -1) -> bytes:
+            return b'{"ok": true}'
+
+    class FakeCtx:
+        def __init__(self, insecure: bool) -> None:
+            self.insecure = insecure
+
+    class FakeOpener:
+        def __init__(self, insecure: bool) -> None:
+            self.insecure = insecure
+
+        def open(self, _request: Any, timeout: float = 0) -> FakeResponse:
+            if not self.insecure:
+                raise urllib.error.URLError("CERTIFICATE_VERIFY_FAILED certificate has expired")
+            return FakeResponse()
+
+    flags: list[bool] = []
+
+    def fake_ssl_context(insecure: bool = False) -> FakeCtx:
+        flags.append(insecure)
+        return FakeCtx(insecure)
+
+    def fake_build_opener(*handlers: Any, **_: Any) -> FakeOpener:
+        ctx = getattr(handlers[0], "_context", None)
+        return FakeOpener(bool(getattr(ctx, "insecure", False)))
+
+    monkeypatch.setattr(httpclient, "_ssl_context", fake_ssl_context)
+    monkeypatch.setattr(httpclient.urllib.request, "build_opener", fake_build_opener)
+
+    result = httpclient.fetch("https://caducado.test/servers", retries=0)
+    assert result.insecure is True
+    assert flags == [False, True]  # primero verifica, luego acepta el caducado
+    assert result.json() == {"ok": True}
+
+    # Con cabeceras propias (credenciales) NO se acepta el certificado caducado.
+    flags.clear()
+    with pytest.raises(HttpError):
+        httpclient.fetch("https://caducado.test/servers", retries=0, headers={"Authorization": "Bearer x"})
+    assert flags == [False]  # una sola tentativa, siempre verificando
+
+
+def test_fetch_no_acepta_caducado_con_modo_estricto(monkeypatch):
+    import urllib.error
+
+    monkeypatch.setenv("MCTRACKER_TLS_STRICT", "1")
+    monkeypatch.delenv("MCTRACKER_TLS_INSECURE", raising=False)
+
+    class FailingOpener:
+        def open(self, _request: Any, timeout: float = 0) -> Any:
+            raise urllib.error.URLError("CERTIFICATE_VERIFY_FAILED certificate has expired")
+
+    monkeypatch.setattr(httpclient.urllib.request, "build_opener", lambda *a, **_: FailingOpener())
+    with pytest.raises(HttpError):
+        httpclient.fetch("https://caducado.test/servers", retries=0)
+
+
+# --------------------------------------------------------------------------- #
+# Versión moderna (Minecraft 26.4 = protocolo 778) y recuento del mundo
+# --------------------------------------------------------------------------- #
+def test_protocolo_moderno_de_minecraft():
+    from mctracker import checker, slp_raw
+
+    assert checker.PROTOCOL_VERSION == 778
+    assert slp_raw.DEFAULT_PROTOCOL_VERSION == 778
+    packet = slp_raw._handshake_packet("play.ejemplo.net", 25565, slp_raw.DEFAULT_PROTOCOL_VERSION)
+    _length, pos = slp_raw.decode_varint(packet, 0)  # longitud del paquete
+    packet_id, pos = slp_raw.decode_varint(packet, pos)
+    proto, _pos = slp_raw.decode_varint(packet, pos)
+    assert packet_id == 0
+    assert proto == 778
+
+
+async def test_run_batched_cycle_cuenta_online_y_offline_sin_guardar_resultados(tmp_path: Path):
+    from mctracker.models import ServerTarget
+
+    db_path = tmp_path / "contar.db"
+    async with FakeSLPServer() as ok, FakeSLPServer() as ok2:
+        targets = [
+            ServerTarget("127.0.0.1", ok.port),
+            ServerTarget("127.0.0.1", ok2.port),
+            ServerTarget("127.0.0.1", 1),
+        ]
+        async with Database(db_path) as db:
+            summary = await run_batched_cycle(
+                db,
+                targets,
+                timeout=1.0,
+                concurrency=3,
+                use_srv=False,
+                parse_errors=[],
+                batch_size=2,
+                on_progress=None,
+                keep_results=False,
+            )
+    assert summary.results == []
+    assert summary.online == 2
+    assert summary.offline == 1
+    assert summary.sample_hidden == 0
+
+
+def test_cli_world_json_incluye_online_y_offline(tmp_path: Path, monkeypatch):
+    """El resumen del mundo (texto y JSON) refleja online/offline reales."""
+    import mctracker.cli as cli_mod
+    from mctracker.scanner import CycleSummary
+
+    db = tmp_path / "m.db"
+    servers = tmp_path / "servers.txt"
+
+    def fake_fetch(url: str, timeout: float = 0, **_: Any) -> HttpResult:
+        return _json_result(url, {"servers": [{"address": f"play.sim{i}.net"} for i in range(4)]})
+
+    monkeypatch.setattr(catalog, "fetch", fake_fetch)
+
+    async def fake_batched(db, targets, *, timeout, concurrency, use_srv, parse_errors, batch_size, on_progress, keep_results):
+        summary = CycleSummary(
+            started_at=int(__import__("time").time()),
+            finished_at=int(__import__("time").time()),
+            total=len(targets),
+            online=1,
+            offline=3,
+            duration_seconds=0.2,
+        )
+        return summary
+
+    monkeypatch.setattr(cli_mod, "run_batched_cycle", fake_batched)
+    r = runner.invoke(
+        app,
+        ["--db", str(db), "--servers", str(servers), "world", "Bobycraft", "--source", "ccl"],
+    )
+    assert "Mundo:" in r.output and "1 online" in r.output and "3 offline" in r.output, r.output
+    assert "0 online" not in r.output
+
+    r2 = runner.invoke(
+        app,
+        ["--db", str(db), "--servers", str(servers), "world", "Bobycraft", "--source", "ccl", "--json"],
+    )
+    payload = json.loads(r2.output[r2.output.index("{") :])
+    assert payload["world"]["online"] == 1
+    assert payload["world"]["offline"] == 3
+    assert payload["world"]["servers_queried"] == 4

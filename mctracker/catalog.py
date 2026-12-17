@@ -145,6 +145,58 @@ def dedupe_entries(entries: list[CatalogEntry]) -> tuple[list[CatalogEntry], int
 
 
 # --------------------------------------------------------------------------- #
+# Lectura tolerante de respuestas (JSON, listas sueltas o HTML/texto)
+# --------------------------------------------------------------------------- #
+_SERVERS_KEYS = ("servers", "data", "items", "results", "results_list")
+#: Dominio con dominio de primer nivel y puerto opcional dentro de un texto.
+_HOST_PORT_RE = re.compile(
+    r"(?<![\w.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})(?::(\d{1,5}))?(?![\w.-])",
+    re.IGNORECASE,
+)
+
+
+def _extract_rows(data: Any, items_fn: Callable[[dict[str, Any]], Any]) -> list[Any] | None:
+    """Saca la lista de servidores de una respuesta JSON sea cual sea su forma."""
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        try:
+            rows = items_fn(data)
+        except Exception:  # noqa: BLE001 - la forma no era la esperada
+            rows = None
+        if isinstance(rows, list):
+            return rows
+        for key in _SERVERS_KEYS:
+            value = data.get(key)
+            if isinstance(value, list):
+                return value
+            if isinstance(value, dict):
+                nested = _extract_rows(value, items_fn)
+                if nested is not None:
+                    return nested
+    return None
+
+
+def _rows_from_text(text: str) -> list[dict[str, Any]]:
+    """Busca ``host[:puerto]`` en una respuesta que no es JSON (HTML, texto…)."""
+    rows: list[dict[str, Any]] = []
+    seen: set[tuple[str, int]] = set()
+    for match in _HOST_PORT_RE.finditer(text):
+        host = match.group(1).lower()
+        port = int(match.group(2)) if match.group(2) else DEFAULT_PORT
+        if not 1 <= port <= 65535:
+            continue
+        if host.endswith((".html", ".htm", ".js", ".css", ".png", ".jpg", ".svg", ".ico")):
+            continue
+        key = (host, port)
+        if key in seen:
+            continue
+        seen.add(key)
+        rows.append({"host": host, "port": port})
+    return rows
+
+
+# --------------------------------------------------------------------------- #
 # Fuentes de catálogos
 # --------------------------------------------------------------------------- #
 @dataclass(frozen=True)
@@ -178,6 +230,18 @@ class CatalogSource:
     key_env: str | None = None
     #: Llamadas seguidas sin direcciones nuevas tras las que se deja de insistir.
     empty_streak_limit: int = 5
+    #: URLs alternativas (mirrors, otras rutas/ramas) que se prueban en orden.
+    extra_urls: tuple[Callable[[int, int], str], ...] = ()
+    #: Cabeceras fijas adicionales (Referer, Origin, versión de API…).
+    base_headers: tuple[tuple[str, str], ...] = ()
+    #: Si se indica, se le añade este sufijo al host (p. ej. ``.minehut.gg``).
+    host_suffix: str = ""
+    #: Si la API devuelve texto o HTML (no JSON) en vez de un error, buscar
+    #: direcciones ``host[:puerto]`` dentro (útil en directorios con web caída).
+    tolerate_text: bool = False
+    #: Nivel al que ``items`` mira dentro de la respuesta (p. ej. ``data.servers``).
+    #: Solo informativo para los adaptadores (la extracción ya prueba varios).
+    nested_key: str = ""
 
     def collect(
         self,
@@ -193,47 +257,76 @@ class CatalogSource:
         ``fetch_fn`` permite inyectar un descargador falso en los tests; si se
         omite se usa :func:`mctracker.httpclient.fetch` (resuelto en tiempo de
         llamada, así que se puede sustituir también con ``monkeypatch``).
+
+        Tolera respuestas que no son JSON (se buscan ``host[:puerto]`` en el
+        texto), listas JSON sueltas, campos anidados y URLs alternativas.
         """
         fetcher = fetch_fn or fetch
         stats = FetchStats(source=self.id)
 
         # ¿Hace falta clave de API y no está?
-        headers: dict[str, str] = {}
+        headers: dict[str, str] = dict(self.base_headers)
         if self.headers is not None:
-            headers = self.headers() or {}
-            if self.key_env and not headers:
+            headers.update(self.headers() or {})
+            if self.key_env and not (self.headers() or {}):
                 stats.skipped = True
                 stats.note = f"necesita clave de API: define {self.key_env} en el entorno"
                 return [], stats
+        if self.tolerate_text:
+            # Sin HTML/texto en la negociación: si la API está caída devuelve
+            # su web y así se pueden sacar del texto los host[:puerto] que haya.
+            headers.setdefault("Accept", "application/json, text/plain;q=0.9, */*;q=0.5")
 
         entries: list[CatalogEntry] = []
         seen: set[tuple[str, int]] = set()
         effective_limit = limit
+
+        def get_page(page: int) -> tuple[list[Any] | None, dict[str, Any], str]:
+            """Descarga una página (probando mirrors). Devuelve (filas, datos, error)."""
+            candidates = [self.url, *self.extra_urls]
+            last_error = "sin respuesta"
+            for builder in candidates:
+                try:
+                    result = fetcher(
+                        builder(page, self.per_page), timeout=timeout, headers=headers or None
+                    )
+                except HttpError as exc:
+                    last_error = str(exc)
+                    continue
+                if getattr(result, "insecure", False) and not stats.note:
+                    stats.note = "certificado HTTPS caducado (leído sin verificar)"
+                try:
+                    data = result.json()
+                except HttpError:
+                    # Respuesta no JSON (HTML, texto plano…): se buscan direcciones.
+                    raw = result.body.decode("utf-8", "replace") if isinstance(result.body, (bytes, bytearray)) else str(result.body)
+                    data = None
+                    rows = _rows_from_text(raw)
+                    if rows:
+                        return rows, {}, ""
+                    snippet = " ".join(raw.split())[:80]
+                    last_error = f"respuesta no JSON de {result.url}" + (f": {snippet!r}" if snippet else "")
+                    continue
+                rows = _extract_rows(data, self.items)
+                if rows is None:
+                    if isinstance(data, dict) and self.more is not None:
+                        # última página sin lista pero con hasMore=False
+                        return [], data, ""
+                    last_error = "la respuesta no trae una lista de servidores"
+                    continue
+                return rows, data if isinstance(data, dict) else {}, ""
+            return None, {}, last_error
 
         if self.random:
             target = effective_limit if effective_limit is not None else self.max_pages * self.per_page
             budget = max(1, self.hard_cap) if effective_limit is None else max(1, (target // max(1, self.per_page)) * 3 + 10)
             empty_streak = 0
             for _attempt in range(budget):
-                try:
-                    data = fetcher(
-                        self.url(stats.pages + 1, self.per_page), timeout=timeout, headers=headers
-                    ).json()
-                except HttpError as exc:
-                    stats.error = str(exc)
-                    break
-                if not isinstance(data, dict):
-                    stats.error = "respuesta con formato inesperado"
+                rows, _data, error = get_page(stats.pages + 1)
+                if rows is None:
+                    stats.error = error
                     break
                 stats.pages += 1
-                try:
-                    rows = self.items(data)
-                except Exception as exc:  # noqa: BLE001 - formato inesperado
-                    stats.error = f"respuesta inesperada: {exc}"
-                    break
-                if not isinstance(rows, list):
-                    stats.error = "la respuesta no trae una lista de servidores"
-                    break
                 added = self._absorb(rows, entries, seen, stats, limit=target)
                 if added == 0:
                     empty_streak += 1
@@ -247,38 +340,35 @@ class CatalogSource:
                     sleep(self.pause)
             return entries, stats
 
-        # Fuentes "normales" (paginadas con total conocido)
+        # Fuentes "normales" (paginadas)
         page_cap = min(self.max_pages, max_pages) if max_pages else self.max_pages
         if effective_limit is not None:
             page_cap = max(page_cap, self.hard_cap)
         page_cap = min(page_cap, self.hard_cap) if page_cap != self.max_pages else page_cap
-        total_pages = 1
+        known_pages = 0
         empty_streak = 0
+        ran_out = False
 
         for page in range(1, page_cap + 1):
             if page > 1 and self.max_pages == 1:
                 break
-            try:
-                data = fetcher(
-                    self.url(page, self.per_page), timeout=timeout, headers=headers
-                ).json()
-            except HttpError as exc:
-                stats.error = str(exc)
-                break
-            if not isinstance(data, dict):
-                stats.error = "respuesta con formato inesperado"
+            rows, data, error = get_page(page)
+            if rows is None:
+                if page == 1:
+                    stats.error = error
                 break
             stats.pages += 1
             try:
-                rows = self.items(data)
-                total_pages = int(self.pages(data)) if self.pages else 0
+                reported = int(self.pages(data)) if (self.pages and data) else 0
             except Exception as exc:  # noqa: BLE001 - formato inesperado
                 stats.error = f"respuesta inesperada: {exc}"
                 break
-            if not isinstance(rows, list):
-                if page == 1:
-                    stats.error = "la respuesta no trae una lista de servidores"
-                break
+            if reported > 0:
+                known_pages = reported
+            elif self.pages is not None and page == 1 and len(rows) >= self.per_page:
+                # Sin total de páginas pero la primera vino llena: se sigue
+                # mientras haya páginas con direcciones nuevas.
+                known_pages = page_cap
             added = self._absorb(rows, entries, seen, stats, limit=effective_limit)
             if effective_limit is not None and len(entries) >= effective_limit:
                 return entries, stats
@@ -293,16 +383,22 @@ class CatalogSource:
                 if self.pause:
                     sleep(self.pause)
                 continue
-            if stats.duplicates and rows:
-                # Un catálogo que ya repite direcciones ha entrado en bucle
-                # (los listados se ordenan por popularidad): no merece la pena
-                # seguir paginando y gastar cuota.
-                break
-            if page >= total_pages:
+            if self.more is None and self.pages is not None and data:
+                if added == 0:
+                    # Página sin direcciones nuevas: el catálogo ha entrado en
+                    # bucle o se ha acabado (varias páginas repiten lo mismo).
+                    empty_streak += 1
+                    if empty_streak >= self.empty_streak_limit:
+                        ran_out = True
+                        break
+                else:
+                    empty_streak = 0
+            if known_pages and page >= known_pages:
                 break
             if self.pause:
                 sleep(self.pause)
-        if stats.error is None and self.more is None and stats.pages >= page_cap and total_pages > page_cap:
+        # Solo se avisa de que «hay más páginas» si lo que cortó fue el tope.
+        if stats.error is None and self.more is None and not ran_out and known_pages > stats.pages:
             stats.truncated = True
         return entries, stats
 
@@ -324,6 +420,10 @@ class CatalogSource:
             if not isinstance(row, dict):
                 continue
             host, port, label = self.entry_fields(row)
+            if self.host_suffix and isinstance(host, str):
+                plain = host.strip().lower().rstrip(".")
+                if plain and "." not in plain and ":" not in plain and " " not in plain and "@" not in plain:
+                    host = plain + self.host_suffix
             normalized = normalize_host(host, port)
             if normalized is None:
                 continue
@@ -370,12 +470,47 @@ def _fields_slowstack(row: dict[str, Any]) -> tuple[Any, Any, Any]:
     return row.get("ipAddress") or row.get("ip"), row.get("port", 25565), row.get("description")
 
 
-def _fields_breakblocks(row: dict[str, Any]) -> tuple[Any, Any, Any]:
-    return row.get("ip") or row.get("ipAddress"), row.get("port", 25565), row.get("motd") or row.get("description")
-
-
 def _fields_mcscans(row: dict[str, Any]) -> tuple[Any, Any, Any]:
     return row.get("hostname") or row.get("ip") or row.get("host"), row.get("port", 25565), row.get("motd")
+
+
+def _fields_address(row: dict[str, Any]) -> tuple[Any, Any, Any]:
+    """``address``/``host`` (o ``host:puerto`` en el mismo campo) + nombre/motd."""
+    host = (
+        row.get("address")
+        or row.get("host")
+        or row.get("hostname")
+        or row.get("ipAddress")
+        or row.get("serverIp")
+        or row.get("serverip")
+        or row.get("ip")
+        or row.get("ip_address")
+    )
+    port = row.get("port", row.get("port_number", 25565))
+    label = row.get("name") or row.get("motd") or row.get("description") or row.get("short_description")
+    if isinstance(label, dict):  # motd como objeto {plain: "..."}
+        label = label.get("plain") or label.get("text")
+    return host, port, label
+
+
+def _fields_minehut(row: dict[str, Any]) -> tuple[Any, Any, Any]:
+    """Minehut: ``name`` → ``<name>.minehut.gg`` (el sufijo lo pone ``host_suffix``)."""
+    return row.get("name"), row.get("port", 25565), row.get("motd")
+
+
+def _fields_serverbuddy(row: dict[str, Any]) -> tuple[Any, Any, Any]:
+    label = row.get("motd")
+    if isinstance(label, dict):
+        label = label.get("plain") or label.get("minecraftText")
+    return row.get("host") or row.get("address"), row.get("port", 25565), label or row.get("name")
+
+
+def _fields_breakblocks(row: dict[str, Any]) -> tuple[Any, Any, Any]:
+    return (
+        row.get("address") or row.get("ip") or row.get("ipAddress") or row.get("host"),
+        row.get("port", 25565),
+        row.get("motd") or row.get("description") or row.get("version"),
+    )
 
 
 def _env_header(env_name: str, prefix: str = "Bearer ") -> Callable[[], dict[str, str]]:
@@ -410,6 +545,16 @@ def _pages_from_total(key: str, size: int) -> Callable[[dict[str, Any]], int]:
     return pages
 
 
+def _breakblocks_pages(data: dict[str, Any]) -> int:
+    """BreakBlocks no pagina con «totalPages»: total / mostrados por página."""
+    pagination = data.get("pagination") or {}
+    if pagination.get("totalPages"):
+        return max(1, int(pagination["totalPages"]))
+    total = int(data.get("total", 0) or 0)
+    shown = int(data.get("displayed", 0) or 0) or len(data.get("results") or []) or 20
+    return max(1, (total + shown - 1) // max(1, shown))
+
+
 def _nested(*path: str) -> Callable[[dict[str, Any]], Any]:
     def get(data: dict[str, Any]) -> Any:
         value: Any = data
@@ -431,16 +576,22 @@ CATALOG_SOURCES: tuple[CatalogSource, ...] = (
         name="Cornbread (escáner IPv4, sin clave)",
         homepage="https://www.cornbread2100.com/server-scanner",
         url=lambda page, per: (
-            f"https://api.cornbread2100.com/v1/servers/random?limit={min(50, max(1, per))}"
+            f"https://api.cornbread2100.com/v2/servers/random?limit={min(50, max(1, per))}"
+        ),
+        extra_urls=(
+            lambda page, per: (
+                f"https://api.cornbread2100.com/v1/servers/random?limit={min(50, max(1, per))}"
+            ),
         ),
         items=lambda data: data.get("data") or data.get("servers") or data.get("results"),
         pages=lambda data: 0,
         entry_fields=_fields_cornbread,
         random=True,
         per_page=50,
-        max_pages=200,
-        hard_cap=1200,
-        pause=0.25,
+        max_pages=40,
+        hard_cap=600,
+        pause=0.2,
+        empty_streak_limit=8,
     ),
     CatalogSource(
         id="minescan",
@@ -449,7 +600,7 @@ CATALOG_SOURCES: tuple[CatalogSource, ...] = (
         url=lambda page, per: (
             f"https://data.minescan.xyz/servers/random?count={min(20, max(1, per))}"
         ),
-        items=lambda data: data.get("servers"),
+        items=lambda data: data.get("servers") or data.get("data") or data.get("results"),
         pages=lambda data: 0,
         entry_fields=_fields_minescan,
         random=True,
@@ -457,6 +608,8 @@ CATALOG_SOURCES: tuple[CatalogSource, ...] = (
         max_pages=500,
         hard_cap=3000,
         pause=0.3,
+        tolerate_text=True,
+        empty_streak_limit=3,
     ),
     CatalogSource(
         id="slowstack",
@@ -470,7 +623,7 @@ CATALOG_SOURCES: tuple[CatalogSource, ...] = (
         entry_fields=_fields_slowstack,
         more=lambda data: bool((data.get("meta") or {}).get("hasMore")),
         per_page=50,
-        max_pages=200,
+        max_pages=100,
         hard_cap=2000,
         pause=0.2,
         headers=_bearer_slowstack,
@@ -480,55 +633,99 @@ CATALOG_SOURCES: tuple[CatalogSource, ...] = (
         id="breakblocks",
         name="BreakBlocks (escáner IPv4, clave opcional)",
         homepage="https://www.breakblocks.com/",
+        # La API ignora «limit» y devuelve como mucho 20 resultados por página;
+        # cada fila trae «address» (no «ip»).
         url=lambda page, per: (
-            f"https://api.breakblocks.com/api/v0.1/servers/find?limit={min(100, max(1, per))}&page={page}"
+            f"https://api.breakblocks.com/api/v0.1/servers/find?limit={min(100, max(1, per))}"
+            f"&page={page}"
         ),
         items=lambda data: (data.get("results") or data.get("servers") or data.get("data") or []),
-        pages=lambda data: max(1, int((data.get("pagination") or {}).get("totalPages", 1) or 1)),
+        pages=_breakblocks_pages,
         entry_fields=_fields_breakblocks,
-        per_page=100,
-        max_pages=300,
-        hard_cap=1000,
+        per_page=20,
+        max_pages=100,
+        hard_cap=100,
+        pause=0.1,
+        empty_streak_limit=3,
         headers=_bearer_breakblocks,
         key_env=None,
     ),
     CatalogSource(
         id="mcscans",
-        name="MCScans (base global, ~195 000)",
+        name="MCScans (base global; puede estar caída)",
         homepage="https://mcscans.fi/",
         url=lambda page, per: (
             f"https://api.mcscans.fi/public/v1/servers?edition=Java&page={page}&limit={min(100, max(1, per))}"
         ),
-        items=lambda data: data.get("servers"),
+        items=lambda data: data.get("servers") or data.get("data"),
         pages=lambda data: max(1, int(data.get("totalPages", 1) or 1)),
         entry_fields=_fields_mcscans,
         per_page=100,
         max_pages=300,
         hard_cap=2000,
         empty_streak_limit=2,
+        tolerate_text=True,
+    ),
+    CatalogSource(
+        id="minehut",
+        name="Minehut (servidores gratuitos 1.21/26.x, API pública)",
+        homepage="https://minehut.com/",
+        # La API devuelve de una vez todos los servidores públicos en línea
+        # (~1 100): no pagina.
+        url=lambda page, per: "https://api.minehut.com/servers",
+        items=lambda data: data.get("servers") or data.get("data"),
+        pages=lambda data: 0,
+        entry_fields=_fields_minehut,
+        host_suffix=".minehut.gg",
+        per_page=2000,
+        max_pages=1,
+        hard_cap=1,
+        base_headers=(("Accept", "application/json"),),
+        empty_streak_limit=1,
+    ),
+    CatalogSource(
+        id="serverbuddy",
+        name="ServerBuddy (directorio grande, Java + Bedrock)",
+        homepage="https://serverbuddy.net/",
+        url=lambda page, per: (
+            f"https://serverbuddy.net/api/servers?page={page}&pageSize={min(100, max(1, per))}&edition=java"
+        ),
+        items=lambda data: data.get("servers") or data.get("data"),
+        pages=lambda data: max(1, int(data.get("totalPages", 1) or 1)),
+        entry_fields=_fields_serverbuddy,
+        per_page=100,
+        max_pages=300,
+        hard_cap=3000,
+        pause=0.05,
     ),
     CatalogSource(
         id="ccl",
         name="CCL Server Catalog (agregado, GitHub)",
         homepage="https://github.com/Zennho/ccl-server-catalog",
         url=lambda page, per: (
-            "https://raw.githubusercontent.com/Zennho/ccl-server-catalog/main/data/servers.json"
+            "https://raw.githubusercontent.com/Zennho/ccl-server-catalog/master/data/servers.json"
+        ),
+        extra_urls=(
+            lambda page, per: (
+                "https://raw.githubusercontent.com/Zennho/ccl-server-catalog/main/data/servers.json"
+            ),
         ),
         items=lambda data: data.get("servers"),
         pages=lambda data: 1,
-        entry_fields=_fields_generic,
+        entry_fields=_fields_address,
         max_pages=1,
     ),
     CatalogSource(
         id="minecraft-java-servers",
         name="minecraft-java-servers.com",
         homepage="https://minecraft-java-servers.com/",
-        url=lambda page, per: f"https://minecraft-java-servers.com/api/v1/servers?per_page={per}&page={page}",
+        url=lambda page, per: f"https://minecraft-java-servers.com/api/v1/servers?per_page={min(500, max(1, per))}&page={page}",
         items=lambda data: data.get("data"),
         pages=lambda data: max(1, int((data.get("meta") or {}).get("total_pages", 1) or 1)),
         entry_fields=_fields_jvs,
         per_page=500,
-        max_pages=40,
+        max_pages=100,
+        hard_cap=4000,
     ),
     CatalogSource(
         id="minecraftservers",
@@ -537,7 +734,7 @@ CATALOG_SOURCES: tuple[CatalogSource, ...] = (
         url=lambda page, per: f"https://minecraftserve.rs/api/servers?edition=java&per=50&page={page}",
         items=lambda data: data.get("servers"),
         pages=lambda data: max(1, int(data.get("pages", 1) or 1)),
-        entry_fields=_fields_generic,
+        entry_fields=_fields_address,
         per_page=50,
         max_pages=500,
     ),
@@ -546,9 +743,9 @@ CATALOG_SOURCES: tuple[CatalogSource, ...] = (
         name="mcsrvlist.com",
         homepage="https://mcsrvlist.com/",
         url=lambda page, per: f"https://mcsrvlist.com/api/servers?edition=java&limit=50&page={page}",
-        items=lambda data: data.get("items"),
+        items=lambda data: data.get("items") or data.get("servers"),
         pages=lambda data: max(1, int(data.get("pages", 1) or 1)),
-        entry_fields=_fields_generic,
+        entry_fields=_fields_address,
         per_page=50,
         max_pages=500,
     ),
@@ -561,7 +758,7 @@ CATALOG_SOURCES: tuple[CatalogSource, ...] = (
         ),
         items=lambda data: _nested("data", "servers")(data),
         pages=lambda data: max(1, int(_nested("data", "totalPages")(data) or 1)),
-        entry_fields=_fields_generic,
+        entry_fields=_fields_address,
         per_page=50,
         max_pages=500,
     ),
@@ -574,7 +771,7 @@ CATALOG_SOURCES: tuple[CatalogSource, ...] = (
         ),
         items=lambda data: data.get("servers"),
         pages=_pages_from_total("total", 100),
-        entry_fields=_fields_generic,
+        entry_fields=_fields_address,
         per_page=100,
         max_pages=500,
     ),
@@ -585,7 +782,7 @@ CATALOG_SOURCES: tuple[CatalogSource, ...] = (
         url=lambda page, per: f"https://api.cloudclient.gg/v1/mclist?perPage=50&page={page}",
         items=lambda data: data.get("items"),
         pages=_pages_from_total("total", 50),
-        entry_fields=_fields_generic,
+        entry_fields=_fields_address,
         per_page=50,
         max_pages=500,
     ),
@@ -631,6 +828,14 @@ _ALIASES = {
     "cloudclient.gg": "cloudclient",
     "msl.appahouse.com": "msl",
     "minecraftserve.rs": "minecraftservers",
+    "minehut.com": "minehut",
+    "api.minehut.com": "minehut",
+    "serverbuddy.net": "serverbuddy",
+    "sb": "serverbuddy",
+    "hosting": "hosting-all",
+    "gratuitos": "hosting-all",
+    "gratis": "hosting-all",
+    "minehut": "minehut",
 }
 
 
@@ -650,7 +855,10 @@ SOURCE_GROUPS: dict[str, tuple[str, ...]] = {
     "world": tuple(),
     "mundo": tuple(),
     "scanners-all": ("cornbread", "minescan", "slowstack", "breakblocks", "mcscans"),
+    # Hosts gratuitos/modernos con listado público (1.21 / 26.x).
+    "hosting-all": ("minehut",),
     "directorios": (
+        "serverbuddy",
         "ccl",
         "minecraft-java-servers",
         "minecraftservers",
@@ -667,7 +875,7 @@ def _expand_token(token: str) -> list[str]:
     """Expande un token de ``--source`` (id, alias o grupo) a ids de fuente."""
     key = token.strip().lower().replace(" ", "-")
     alias = _ALIASES.get(key, key)
-    if alias in ("all", "scanners-all", "directorios"):
+    if alias in ("all", "scanners-all", "directorios", "hosting-all"):
         if alias == "all":
             return [s.id for s in CATALOG_SOURCES]
         return list(SOURCE_GROUPS[alias])

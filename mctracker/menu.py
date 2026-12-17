@@ -207,8 +207,8 @@ def _do_world(console: Console, db: str, servers: str) -> int:
         console.print("[yellow]No has escrito ningún nombre.[/yellow]")
         return 0
     console.print(
-        "[dim]Se descargan los catálogos públicos y se consultan hasta 100 000 servidores "
-        "(puede tardar bastante). Ctrl+C para cancelar.[/dim]"
+        "[dim]Se descargan los catálogos públicos (escáneres, Minehut, directorios) y se "
+        "consultan hasta 100 000 servidores (puede tardar bastante). Ctrl+C para cancelar.[/dim]"
     )
     return _run_cli(
         console,

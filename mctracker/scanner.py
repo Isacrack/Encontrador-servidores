@@ -210,9 +210,18 @@ async def run_batched_cycle(
             summary.players_recorded += outcome.players_recorded
         pending = []
 
+    def count(result: ScanResult) -> None:
+        if result.online:
+            summary.online += 1
+            if result.status is not None and not result.status.sample_visible:
+                summary.sample_hidden += 1
+        else:
+            summary.offline += 1
+
     async def handle(result: ScanResult, done: int, total: int) -> None:
         nonlocal completed
         completed = done
+        count(result)
         pending.append(result)
         if keep_results:
             summary.results.append(result)
@@ -232,14 +241,6 @@ async def run_batched_cycle(
         keep_results=False,
     )
     await flush()
-
-    for result in summary.results:
-        if not result.online:
-            summary.offline += 1
-        else:
-            summary.online += 1
-            if result.status is not None and not result.status.sample_visible:
-                summary.sample_hidden += 1
 
     summary.finished_at = int(time.time())
     summary.duration_seconds = time.monotonic() - started_monotonic
