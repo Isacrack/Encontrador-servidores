@@ -71,6 +71,17 @@ def release_filename(version: str, label: str | None = None) -> str:
     return f"{asset_name(version, key)}.{ext}"
 
 
+def _reconfigure_stdio() -> None:
+    """Fuerza UTF-8 en consolas de Windows (cp1252 no puede imprimir «✔»)."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):  # pragma: no cover
+                pass
+
+
 def _run(cmd: list[str]) -> None:
     print("+", " ".join(cmd), flush=True)
     subprocess.run(cmd, check=True, cwd=str(ROOT))
@@ -140,12 +151,14 @@ def build(version: str, label: str | None = None) -> Path:
         raise SystemExit(f"PyInstaller no generó {binary}")
 
     # Comprobación rápida de que el ejecutable arranca y dice su versión.
-    probe = subprocess.run([str(binary), "--version"], capture_output=True, text=True, timeout=180)
+    probe = subprocess.run(
+        [str(binary), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180
+    )
     expected = f"mctracker {version}"
     output = (probe.stdout or "").strip()
     if probe.returncode != 0 or expected not in output:
         raise SystemExit(f"El ejecutable no responde bien a --version: rc={probe.returncode} salida={output!r}")
-    print(f"✔ {binary.name} responde: {output}")
+    print("OK", f"{binary.name} responde: {output}")
 
     if ext == "exe":
         return binary
@@ -162,6 +175,7 @@ def build(version: str, label: str | None = None) -> Path:
 
 
 def main(argv: list[str] | None = None) -> int:
+    _reconfigure_stdio()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--label", choices=sorted(LABELS), help="Etiqueta del sistema operativo para el nombre del archivo.")
     parser.add_argument("--check", action="store_true", help="Muestra el nombre del asset y sale.")
@@ -173,7 +187,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     asset = build(version, args.label)
-    print(f"\n✔ Asset listo: {asset} ({asset.stat().st_size / 1_048_576:.1f} MB)")
+    print(f"\nAsset listo: {asset} ({asset.stat().st_size / 1_048_576:.1f} MB)")
     return 0
 
 

@@ -31,8 +31,30 @@ TIMEOUT_VERSION = 180
 TIMEOUT_CMD = 180
 
 
+def _unpack_if_zip(path: Path) -> Path:
+    """Si el asset es un .zip (macOS/Linux), lo descomprime y devuelve el ejecutable de dentro."""
+    if path.suffix.lower() != ".zip":
+        return path
+    import stat
+    import zipfile
+
+    target = path.with_suffix("")  # dist/Mctracker0.5.0Mac.zip → dist/Mctracker0.5.0Mac
+    with zipfile.ZipFile(path) as zf:
+        names = [n for n in zf.namelist() if not n.endswith("/")]
+        if not names:
+            raise SystemExit(f"El ZIP está vacío: {path}")
+        # El ejecutable es el archivo sin extensión dentro del ZIP (o el primero).
+        binary_name = next((n for n in names if Path(n).suffix == ""), names[0])
+        target.write_bytes(zf.read(binary_name))
+    target.chmod(target.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    print(f"OK ZIP descomprimido → {target.name}")
+    return target
+
+
 def _run(exe: Path, args: list[str], env: dict[str, str], timeout: int = TIMEOUT_CMD) -> subprocess.CompletedProcess[str]:
-    proc = subprocess.run([str(exe), *args], capture_output=True, text=True, timeout=timeout, env=env)
+    proc = subprocess.run(
+        [str(exe), *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env
+    )
     if proc.returncode != 0:
         raise SystemExit(
             f"FALLÓ: {exe.name} {' '.join(args)}\n  rc={proc.returncode}\n"
@@ -62,17 +84,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("exe", help="Ruta del ejecutable generado por scripts/build_exe.py")
     parser.add_argument("--port", type=int, default=8765, help="Puerto para probar `serve`.")
     args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):  # pragma: no cover
+                pass
 
-    exe = Path(args.exe).resolve()
-    if not exe.exists():
-        raise SystemExit(f"No existe el ejecutable: {exe}")
+    asset = Path(args.exe).resolve()
+    if not asset.exists():
+        raise SystemExit(f"No existe el ejecutable: {asset}")
+    exe = _unpack_if_zip(asset)
 
     out = _run(exe, ["--version"], os.environ, timeout=TIMEOUT_VERSION).stdout.strip()
-    print(f"✔ --version → {out}")
+    print(f"OK --version → {out}")
 
     help_text = _run(exe, ["--help"], os.environ, timeout=TIMEOUT_VERSION).stdout
     assert "scan" in help_text and "find" in help_text and "serve" in help_text, help_text[:500]
-    print("✔ --help lista los subcomandos")
+    print("OK --help lista los subcomandos")
 
     with tempfile.TemporaryDirectory(prefix="mctracker-smoke-") as tmp:
         tmp_path = Path(tmp)
@@ -88,19 +118,19 @@ def main(argv: list[str] | None = None) -> int:
             env["MCTRACKER_TIMEOUT"] = "3"
 
             _run(exe, ["scan", "--once", "--json"], env)
-            print("✔ scan --once")
+            print("OK scan --once")
 
             found = _run(exe, ["find", "Bobycraft", "--json"], env).stdout
             assert "Bobycraft" in found, found[:500]
-            print("✔ find Bobycraft")
+            print("OK find Bobycraft")
 
             checked = _run(exe, ["check", f"127.0.0.1:{fake.port}", "--json"], env).stdout
             assert "Bobycraft" in checked, checked[:500]
-            print("✔ check (DNS/SLP con mcstatus)")
+            print("OK check (DNS/SLP con mcstatus)")
 
             for cmd in ("stats", "servers", "players"):
                 _run(exe, [cmd, "--json"], env)
-            print("✔ stats / servers / players")
+            print("OK stats / servers / players")
 
             # `serve`: la web y la API deben responder con el servidor falso vivo.
             proc = subprocess.Popen(
@@ -108,6 +138,8 @@ def main(argv: list[str] | None = None) -> int:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 env=env,
             )
             try:
@@ -117,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
                 assert "mctracker" in index and len(index) > 1000, index[:300]
                 players = _wait_http(f"http://127.0.0.1:{args.port}/api/players/Bobycraft", proc)
                 assert "Bobycraft" in players, players[:300]
-                print("✔ serve (index.html + /api/health + /api/players/Bobycraft)")
+                print("OK serve (index.html + /api/health + /api/players/Bobycraft)")
             finally:
                 proc.terminate()
                 try:
@@ -127,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             fake.stop()
 
-    print(f"\n✔ Prueba de humo superada para {exe.name}")
+    print(f"\nOK: prueba de humo superada para {exe.name}")
     return 0
 
 

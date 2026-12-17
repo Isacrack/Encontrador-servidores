@@ -27,6 +27,9 @@ jobs:
   build:
     name: Ejecutable ${{ matrix.label }}
     runs-on: ${{ matrix.runs-on }}
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: utf-8
     strategy:
       fail-fast: false
       matrix:
