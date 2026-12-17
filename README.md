@@ -1,17 +1,19 @@
 # mctracker — Encontrador de servidores y jugadores de Minecraft
 
-**Versión 0.8.0** · Python 3.11+ · SQLite · CLI + API/Web local
+**Versión 0.9.0** · Python 3.11+ · SQLite · CLI + API/Web local
 
-**Novedades en 0.8.0**: **escáneres globales** 🌍, como el del vídeo de *slowstack*: además de
-los directorios, ahora se consultan las APIs públicas de los escáneres que barren **todo el
-espacio IPv4** (encuentran también servidores privados que no están en ninguna lista):
-**Cornbread** y **MineScan** (sin clave), **Slowstack** (`MCTRACKER_SLOWSTACK_KEY`),
-**BreakBlocks** (`MCTRACKER_BREAKBLOCKS_KEY`, opcional) y **MCScans** (~195 000 servidores).
-Nuevo grupo `--source scanners`, y **`--full`** para barrer tú mismo todo el espacio IPv4 público
-(`discover --full --limit 100000`). Las IPs numéricas de 32 bits que devuelven los escáneres se
-entienden y normalizan. Se probaron antes: `mctracker world` (hasta 100 000 servidores),
-`discover`/`sources`, los ejecutables con nombre `Mctracker-<versión>-<SO>` y el menú
-interactivo dentro del ejecutable, la página de GitHub Pages y las Releases con PyInstaller.
+**Novedades en 0.9.0**: **más servidores por defecto y modernos** 🚀. Se añaden
+**Minehut** (servidores gratuitos 1.21/26.x, API pública sin clave) y **ServerBuddy**
+(directorio Java de ~5 000), el catálogo **CCL** vuelve a funcionar (estaba en la rama
+`master`) y `BreakBlocks` ya lee bien sus resultados (20 por página, campo `address`).
+Las fuentes que fallan se toleran mejor: respuestas con otro formato (listas sueltas,
+`data.servers`…), texto/HTML con direcciones, URLs alternativas, y los certificados HTTPS
+**caducados** de algunos directorios se aceptan solo en lecturas públicas (la respuesta se
+marca como «sin verificar»; `MCTRACKER_TLS_STRICT=1` lo prohíbe). El handshake usa ya el
+protocolo moderno (778 = Minecraft 26.4). Se corrige el recuento del modo mundial, que decía
+«0 online» aunque hubiera servidores en línea, y ahora muestra también «N offline».
+Nuevo grupo `--source hosting`. Se probaron antes: `world`, `discover`/`sources`, el menú
+interactivo, los ejecutables `Mctracker-<versión>-<SO>`, GitHub Pages y las Releases.
 
 🌐 **Página web (GitHub Pages)**: <https://isacrack.github.io/mctracker/> — incluye la explicación
 fácil para alguien de 10 años, guía paso a paso, comandos, API y FAQ.
@@ -115,7 +117,7 @@ y todo lo necesario dentro; no hace falta instalar nada más):
 | macOS (Intel) | `Mctracker-<versión>-MacIntel.zip` | Descomprimir, `chmod +x Mctracker-<versión>-MacIntel` y abrir (sin argumentos sale el menú) |
 
 Los nombres llevan las tres partes separadas por guiones: nombre, versión y sistema operativo
-(p. ej. `Mctracker-0.8.0-Windows.exe`, `Mctracker-0.8.0-Mac.zip`). Se construyen en Windows y macOS
+(p. ej. `Mctracker-0.9.0-Windows.exe`, `Mctracker-0.9.0-Mac.zip`). Se construyen en Windows y macOS
 de verdad con PyInstaller mediante `.github/workflows/release.yml` (Actions → **Publicar
 ejecutables (Release)** → *Run workflow*), que además prueba cada ejecutable con un servidor SLP
 falso antes de publicarlo.
@@ -141,7 +143,7 @@ ventana espera a que pulses Enter antes de cerrarse.
 El menú también está disponible en la CLI: `mctracker menu` (y respeta `--db`/`--servers`).
 
 > En macOS el ejecutable no está firmado: si Gatekeeper lo bloquea, clic derecho → **Abrir**, o
-> `xattr -dr com.apple.quarantine Mctracker-0.8.0-Mac`.
+> `xattr -dr com.apple.quarantine Mctracker-0.9.0-Mac`.
 >
 > Todos los comandos siguen funcionando escribiéndolos (mismos subcomandos y opciones que
 > `mctracker`). El archivo de datos se crea en el directorio donde lo lances (`data/mctracker.db` y
@@ -175,7 +177,7 @@ Si prefieres no instalar el paquete, todos los comandos funcionan igual con
 Comprobar que todo está bien:
 
 ```bash
-mctracker --version                  # mctracker 0.8.0
+mctracker --version                  # mctracker 0.9.0
 mctracker --help
 ```
 
@@ -327,10 +329,14 @@ públicas de descubrimiento:
 | MineScan | Escáner IPv4, API pública de muestra aleatoria | `minescan` | no |
 | Slowstack | Escáner IPv4 (el del vídeo), API REST paginada | `slowstack` | `MCTRACKER_SLOWSTACK_KEY` |
 | BreakBlocks | Minecraft Server Seeker v2, escáner + REST | `breakblocks` | `MCTRACKER_BREAKBLOCKS_KEY` (opcional) |
-| MCScans | Base de datos global (~195 000 servidores) | `mcscans` | no |
+| MCScans | Base de datos global (pausada; devuelve 521 a veces) | `mcscans` | no |
+| Minehut | Red de servidores gratuitos modernos (1.21 / 26.x): `<nombre>.minehut.gg` | `minehut` | no |
+| ServerBuddy | Directorio Java (~5 000 servidores) con estado y versión | `serverbuddy` | no |
 
 ```bash
 mctracker discover --source scanners            # solo escáneres globales
+mctracker discover --source hosting             # servidores de hosts gratuitos (Minehut)
+mctracker world Bobycraft --source minehut      # buscar solo en los Minehut
 mctracker discover --source scanners,ccl        # escáneres + directorios
 MCTRACKER_SLOWSTACK_KEY=tu_clave mctracker world Bobycraft   # incluye slowstack
 mctracker discover --full --limit 100000        # barrer tú mismo todo el espacio IPv4 público
@@ -349,6 +355,21 @@ millones de paquetes SYN por segundo). Tú mismo puedes barrer un rango: `mctrac
 > (con clave) y MCScans su catálogo paginado. Por eso `discover --source scanners --limit 100000`
 > reúne todo lo que esas APIs permiten y `--full` permite ir más allá barriendo IPv4.
 >
+> **Certificados caducados**: a diciembre de 2026 varios directorios
+> (`minecraft-java-servers.com`, `mcsrvlist.com`, `cloudclient.gg`) tienen el certificado
+> HTTPS caducado. Para no quedarse sin ellos, `mctracker` reintenta la descarga aceptando el
+> certificado **solo** en lecturas públicas (sin claves ni cabeceras propias) y avisa en la
+> línea de esa fuente: `certificado HTTPS caducado (leído sin verificar)`. Si prefieres
+> seguridad estricta, define `MCTRACKER_TLS_STRICT=1` y esas fuentes se omitirán con error.
+> Al revés, `MCTRACKER_TLS_INSECURE=1` acepta el certificado desde el primer intento.
+>
+> **Aternos y otros hosts gratuitos**: Aternos **no** tiene ninguna API pública que liste sus
+> servidores: cada servidor es `algo.aternos.me`, lo crea un usuario con un nombre cualquiera
+> y solo existe mientras su dueño lo enciende. No hay forma de enumerarlos, así que no se
+> pueden añadir automáticamente: si conoces alguno, ponlo en `servers.txt` o pásalo con
+> `mctracker discover --from-file mis_aternos.txt`. Los hosts que **sí** publican su listado
+> (Minehut) entran solos con `--source hosting` / `--source all`.
+>
 > **Privacidad y respeto**: los escáneres globales indexan servidores privados; mctracker solo
 > lee la información pública del *Server List Ping* (nombre, MOTD, versión, jugadores online,
 > muestra) y no entra a jugar ni intenta autenticarse. Usa `--concurrency` moderado (100 por
@@ -357,7 +378,8 @@ millones de paquetes SYN por segundo). Tú mismo puedes barrer un rango: `mctrac
 | Catálogo | Qué es | Id |
 | --- | --- | --- |
 | CCL Server Catalog | Agregado diario en GitHub de 7 directorios (~4 500 servidores) | `ccl` |
-| minecraft-java-servers.com | Directorio grande (~4 000 servidores, 40 páginas de 500) | `minecraft-java-servers` |
+| ServerBuddy | Directorio Java (~5 000 servidores, 100 por página) | `serverbuddy` |
+| minecraft-java-servers.com | Directorio grande (~4 000 servidores, 8 páginas de 500) | `minecraft-java-servers` |
 | minecraftserve.rs | Directorio Java | `minecraftservers` |
 | mcsrvlist.com | Directorio Java | `mcsrvlist` |
 | minecraftserver.id | Directorio Java y cross-play | `msid` |
@@ -365,8 +387,9 @@ millones de paquetes SYN por segundo). Tú mismo puedes barrer un rango: `mctrac
 | cloudclient.gg | Lista de servidores | `cloudclient` |
 | msl.appahouse.com | MC Server List | `msl` |
 
-`--source` acepta `all` (todo, por defecto), `scanners` (solo escáneres globales), un id o
-varios separados por comas. También puedes añadir tus propios ficheros (`--from-file
+`--source` acepta `all` (todo, por defecto), `scanners` (solo escáneres globales), `hosting`
+(servidores de hosts gratuitos: Minehut), `directorios` (solo directorios), un id o varios
+separados por comas. También puedes añadir tus propios ficheros (`--from-file
 mi_servers.txt`), generar direcciones de un rango (`mctracker discover --range 20.0.0.0/16
 --limit 65536`) o barrer todo el espacio IPv4 (`mctracker discover --full --limit 100000`).
 
@@ -571,6 +594,17 @@ que el paquete, así que un despiste se detecta al pasar los tests.)
   `MCTRACKER_BREAKBLOCKS_KEY` para BreakBlocks). Sin clave se usan los demás.
 - ¿Quieres más servidores que los que dan las APIs? Añade `--full`: `mctracker world Nombre
   --full --limit 100000` barre además todo el espacio IPv4 público.
+- ¿Y servidores de Aternos? No se pueden sacar solos: Aternos no publica ninguna lista (cada
+  servidor es `nombre.aternos.me` y solo existe cuando su dueño lo enciende). Añádelos a mano
+  en `servers.txt` o con `mctracker discover --from-file mis_aternos.txt`. Los de Minehut
+  (también gratuitos y modernos, 1.21 / 26.x) sí salen solos: `--source hosting` o `--source all`.
+- ¿Por qué antes decía «0 online» aunque hubiera servidores en línea? Era un fallo del recuento
+  del modo mundial (se contaba solo lo que se guardaba en memoria); en 0.9.0 el resumen muestra
+  los servidores online y offline reales: `Mundo: 3 000 servidores consultados · 900 online ·
+  2 100 offline`.
+- ¿Salen servidores modernos (1.21, 26.x)? Sí: el *ping* usa el protocolo 778 (Minecraft 26.4)
+  y da igual la versión del servidor (para el status cualquier versión vale; los servidores con
+  ViaVersion responden a todas). En Minehut la mayoría son 1.21 / 26.x.
 
 ## 8. Página web (GitHub Pages)
 
@@ -602,7 +636,7 @@ Cada versión se publica como **Release** con ejecutables autocontenidos:
 - **macOS (Intel)**: `Mctracker-<versión>-MacIntel.zip` (dentro va `Mctracker-<versión>-MacIntel`)
 
 Todas las partes van separadas con guiones y usan la versión del proyecto (`__version__`):
-`Mctracker-0.8.0-Windows.exe`, `Mctracker-0.8.0-Mac.zip`…
+`Mctracker-0.9.0-Windows.exe`, `Mctracker-0.9.0-Mac.zip`…
 
 **Menú interactivo**: al lanzar el ejecutable sin argumentos (doble clic) se abre un menú numerado
 dentro del propio ejecutable (`mctracker/menu.py`): Inicializar, Escanear, Vigilar, Buscar jugador,
@@ -628,11 +662,11 @@ cruzado):
 pip install -r requirements.txt pyinstaller
 python scripts/build_exe.py --check          # muestra el nombre del archivo que saldría
 python scripts/build_exe.py                  # crea dist/Mctracker-<versión>-Windows.exe o .zip
-python scripts/smoke_exe.py dist/Mctracker-0.8.0-Windows.exe   # prueba rápida (Linux/macOS/Windows)
+python scripts/smoke_exe.py dist/Mctracker-0.9.0-Windows.exe   # prueba rápida (Linux/macOS/Windows)
 ```
 
 Notas: el ejecutable se comporta igual que `mctracker` (en la ayuda siempre pone `mctracker` aunque
-el archivo se llame `Mctracker-0.8.0-Windows.exe`); `serve --reload` se ignora en modo ejecutable;
+el archivo se llame `Mctracker-0.9.0-Windows.exe`); `serve --reload` se ignora en modo ejecutable;
 la base de datos y `servers.txt` se crean en el directorio desde donde lo lances.
 
 ---

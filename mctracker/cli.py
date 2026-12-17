@@ -830,9 +830,11 @@ def _print_fetch_stats(stats: FetchStats, *, console_prefix: str = "") -> None:
             f"[dim]({stats.fetched} leídas)[/dim]"
         )
     else:
+        extra = f" · {stats.note}" if stats.note else ""
+        more = ", hay más páginas" if stats.truncated else ""
         console.print(
             f"[green]{console_prefix}{stats.source}:[/green] {stats.valid} servidores "
-            f"[dim]({stats.fetched} leídas, {stats.duplicates} repetidas, {stats.pages} páginas)[/dim]"
+            f"[dim]({stats.fetched} leídas, {stats.duplicates} repetidas, {stats.pages} páginas{more}{extra})[/dim]"
         )
 
 
@@ -843,7 +845,7 @@ def discover(
         None,
         "--source",
         "-S",
-        help="Catálogo(s): all (todo), scanners (escáneres globales) o ids separados por comas (ccl, cornbread…).",
+        help="Catálogo(s): all (todo), scanners (escáneres), hosting (Minehut…) o ids separados por comas.",
     ),
     limit: Optional[int] = typer.Option(
         None, "--limit", "-l", help="Máximo de servidores a descargar (p. ej. 100000)."
@@ -978,10 +980,12 @@ def sources_cmd(
         table.add_row(source.id, source.name, source.homepage or "—")
     console.print(table)
     console.print(
-        "[dim]Grupos:[/dim] --source scanners [dim](escáneres globales) ·[/dim] --source all [dim](todo)[/dim]"
+        "[dim]Grupos:[/dim] --source scanners [dim](escáneres globales) ·[/dim] "
+        "--source hosting [dim](servidores gratuitos tipo Minehut) ·[/dim] --source all [dim](todo)[/dim]"
     )
     console.print(
-        "[dim]Claves opcionales:[/dim] MCTRACKER_SLOWSTACK_KEY · MCTRACKER_BREAKBLOCKS_KEY"
+        "[dim]Claves opcionales:[/dim] MCTRACKER_SLOWSTACK_KEY · MCTRACKER_BREAKBLOCKS_KEY · "
+        "MCTRACKER_TLS_STRICT=1 [dim](no aceptar certificados caducados)[/dim]"
     )
     console.print(
         "[dim]Ejemplos:[/dim] mctracker discover --source scanners [dim]·[/dim] mctracker world Bobycraft"
@@ -1009,7 +1013,7 @@ def world(
         None,
         "--source",
         "-S",
-        help="Fuentes de servidores: all (todo), scanners (escáneres globales) o ids separados por comas.",
+        help="Fuentes: all (todo), scanners (escáneres), hosting (Minehut…) o ids separados por comas.",
     ),
     refresh: bool = typer.Option(
         True,
@@ -1181,7 +1185,9 @@ def world(
                 payload = {
                     "world": {
                         "servers_queried": summary.total,
-                        "online": counter["online"],
+                        "online": summary.online,
+                        "offline": summary.offline,
+                        "players_seen": counter["players"],
                         "seconds": round(summary.duration_seconds, 1),
                         "from_catalog": total_world,
                         "targets_file": str(targets_file),
@@ -1197,6 +1203,7 @@ def world(
             console.print(
                 f"[bold]Mundo:[/bold] {summary.total} servidores consultados · "
                 f"[green]{summary.online} online[/green] · "
+                f"[red]{summary.offline} offline[/red] · "
                 f"{summary.players_recorded} jugadores vistos · "
                 f"{summary.duration_seconds:.0f} s"
             )

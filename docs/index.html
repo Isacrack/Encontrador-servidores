@@ -195,7 +195,7 @@
 
 <!-- ================= PORTADA ================= -->
 <div class="hero wrap" id="inicio">
-  <span class="kicker">🧭 v0.8.0 · Python 3.11+ · SQLite · CLI + Web local</span>
+  <span class="kicker">🧭 v0.9.0 · Python 3.11+ · SQLite · CLI + Web local</span>
   <h1>¿En qué servidor está jugando <em>Bobycraft</em>?</h1>
   <p class="lead">
     <strong>mctracker</strong> vigila los servidores de Minecraft Java que tú elijas, apunta en una libreta
@@ -352,15 +352,15 @@
     <div class="note" style="margin-bottom:14px">
       <strong>⚡ ¿Sin instalar Python?</strong> Descarga el ejecutable de la última
       <a href="https://github.com/Isacrack/mctracker/releases/latest">Release</a>:
-      <code>Mctracker-0.8.0-Windows.exe</code> para Windows,
-      <code>Mctracker-0.8.0-Mac.zip</code> para macOS (Apple Silicon) y
-      <code>Mctracker-0.8.0-MacIntel.zip</code> para Mac con Intel. Llevan Python y todo lo necesario dentro.
+      <code>Mctracker-0.9.0-Windows.exe</code> para Windows,
+      <code>Mctracker-0.9.0-Mac.zip</code> para macOS (Apple Silicon) y
+      <code>Mctracker-0.9.0-MacIntel.zip</code> para Mac con Intel. Llevan Python y todo lo necesario dentro.
       Al abrirlos <strong>sin argumentos</strong> (doble clic) sale un <strong>menú interactivo dentro del
       propio ejecutable</strong>: eliges un número y pulsas Enter (Inicializar · Escanear · Vigilar cada 2 min ·
       Buscar jugador · Ver servidores · Ver jugadores · Resumen · Abrir la web local · Consultar un servidor ·
       Buscar en todo el mundo ·
       Salir). También aceptan los mismos comandos que <code>mctracker</code> si los escribes.
-      En macOS: descomprime, <code>chmod +x Mctracker-0.8.0-Mac</code> y, si Gatekeeper lo bloquea,
+      En macOS: descomprime, <code>chmod +x Mctracker-0.9.0-Mac</code> y, si Gatekeeper lo bloquea,
       clic derecho → <strong>Abrir</strong>.
     </div>
 
@@ -378,7 +378,7 @@ cd mctracker</code></pre>
 source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 pip install -e .</code></pre>
-        <p>Comprueba que funciona: <code>mctracker --version</code> → debe decir <code>mctracker 0.8.0</code>.</p>
+        <p>Comprueba que funciona: <code>mctracker --version</code> → debe decir <code>mctracker 0.9.0</code>.</p>
       </div>
       <div class="step">
         <h3>Prepara tu lista de servidores</h3>
@@ -412,7 +412,7 @@ mctracker find bob --partial --history</code></pre>
         <pre><code>mctracker world Bobycraft
 mctracker discover --limit 100000
 mctracker world Bobycraft --watch</code></pre>
-        <p>Incluye <strong>escáneres globales</strong> (como <em>slowstack</em>) que barren todo internet y encuentran también servidores privados: Cornbread, MineScan, Slowstack, BreakBlocks y MCScans. Con <code>--full</code> puedes barrer tú mismo todo el espacio IPv4.</p>
+        <p>Incluye <strong>escáneres globales</strong> (como <em>slowstack</em>) que barren todo internet y encuentran también servidores privados: Cornbread, MineScan, Slowstack, BreakBlocks y MCScans, además de <strong>Minehut</strong> (servidores gratuitos modernos 1.21/26.x, <code>--source hosting</code>) y <strong>ServerBuddy</strong>. Con <code>--full</code> puedes barrer tú mismo todo el espacio IPv4. Los certificados HTTPS caducados de algunos directorios se aceptan solo en lecturas públicas (y se avisa); <code>MCTRACKER_TLS_STRICT=1</code> lo prohíbe. Aternos no tiene lista pública: sus servidores se añaden a mano con <code>--from-file</code>.</p>
         <p>Con <code>mctracker sources</code> ves de dónde salen los servidores. En el ejecutable es la opción <strong>10</strong> del menú.</p>
       </div>
     </div>
@@ -444,8 +444,8 @@ mctracker world Bobycraft --watch</code></pre>
           <tr><td><code>mctracker check HOST[:PUERTO]</code></td><td>Consulta puntual de un servidor suelto, sin tocar <code>servers.txt</code>. Con <code>--save</code> lo guarda en la base de datos.</td></tr>
           <tr><td><code>mctracker menu</code></td><td>Abre el menú interactivo (lo mismo que hace el ejecutable al abrirlo sin argumentos).</td></tr>
           <tr><td><code>mctracker world JUGADOR…</code></td><td><strong>Busca en todo el mundo</strong>: descarga los catálogos públicos (hasta 100 000 servidores), los consulta todos y te dice dónde está ese jugador. Opciones: <code>--limit</code>, <code>--source</code>, <code>--name</code>, <code>--partial</code>, <code>--watch</code>, <code>--no-refresh</code>, <code>--concurrency</code>, <code>--query-timeout</code>, <code>--json</code>.</td></tr>
-          <tr><td><code>mctracker discover</code></td><td>Descarga los catálogos y escáneres públicos y guarda la lista mundial en <code>discovered.txt</code> (hasta <code>--limit</code>). <code>--source all|scanners|ccl,minescan…</code>, <code>--from-file</code>, <code>--range</code>, <code>--full</code> (barrido IPv4), <code>--out</code>.</td></tr>
-          <tr><td><code>mctracker sources</code></td><td>Lista los catálogos y escáneres disponibles: globales (cornbread, minescan, slowstack, breakblocks, mcscans) y directorios (ccl, minecraft-java-servers, mcsrvlist…).</td></tr>
+          <tr><td><code>mctracker discover</code></td><td>Descarga los catálogos y escáneres públicos y guarda la lista mundial en <code>discovered.txt</code> (hasta <code>--limit</code>). <code>--source all|scanners|hosting|ccl,minescan…</code>, <code>--from-file</code>, <code>--range</code>, <code>--full</code> (barrido IPv4), <code>--out</code>.</td></tr>
+          <tr><td><code>mctracker sources</code></td><td>Lista los catálogos y escáneres disponibles: globales (cornbread, minescan, slowstack, breakblocks, mcscans), hosts gratuitos (minehut) y directorios (serverbuddy, ccl, minecraft-java-servers, mcsrvlist…).</td></tr>
           <tr><td><code>mctracker serve</code></td><td>Arranca la API/Web local (FastAPI + Uvicorn). <code>--host</code>, <code>--port</code>, <code>--scan</code>, <code>--interval</code>.</td></tr>
         </tbody>
       </table>
@@ -655,7 +655,7 @@ pytest -q        # levantan servidores SLP falsos en 127.0.0.1, sin internet</co
 <footer>
   <div class="wrap">
     <div>
-      <strong>mctracker</strong> · v0.8.0 · Python 3.11+ · SQLite · CLI + API/Web local · <a href="https://github.com/Isacrack/mctracker">GitHub</a>
+      <strong>mctracker</strong> · v0.9.0 · Python 3.11+ · SQLite · CLI + API/Web local · <a href="https://github.com/Isacrack/mctracker">GitHub</a>
     </div>
     <div>Hecho con 🧩 para que encontrar a tus amigos sea fácil.</div>
   </div>

@@ -40,7 +40,7 @@ except Exception:  # noqa: BLE001
 
 SRV_LOOKUP_TIMEOUT = 2.0
 DNS_BUDGET = 3.0  # segundos máximos dedicados a DNS/SRV por servidor
-PROTOCOL_VERSION = 765  # 1.20.4; para el status el servidor acepta cualquier versión
+PROTOCOL_VERSION = 778  # Minecraft 26.4 (dic. 2026); para el status vale cualquier versión
 
 ResultCallback = Callable[[ScanResult, int, int], Awaitable[None] | None]
 
