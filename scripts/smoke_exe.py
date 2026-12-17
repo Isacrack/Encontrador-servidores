@@ -79,6 +79,24 @@ def _wait_http(url: str, proc: subprocess.Popen[str], timeout: float = 90.0) -> 
     raise SystemExit(f"El servidor web no respondió en {timeout:.0f} s ({url}): {last_error}")
 
 
+def _stop_process_tree(proc: subprocess.Popen[str]) -> None:
+    """Detiene el proceso y sus hijos (en Windows el .exe onefile lanza un proceso hijo)."""
+    if proc.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False)
+    else:
+        proc.terminate()
+    try:
+        proc.wait(timeout=15)
+    except subprocess.TimeoutExpired:  # pragma: no cover
+        proc.kill()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("exe", help="Ruta del ejecutable generado por scripts/build_exe.py")
@@ -104,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     assert "scan" in help_text and "find" in help_text and "serve" in help_text, help_text[:500]
     print("OK --help lista los subcomandos")
 
-    with tempfile.TemporaryDirectory(prefix="mctracker-smoke-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="mctracker-smoke-", ignore_cleanup_errors=True) as tmp:
         tmp_path = Path(tmp)
         fake = FakeServerThread()
         fake.start()
@@ -151,11 +169,8 @@ def main(argv: list[str] | None = None) -> int:
                 assert "Bobycraft" in players, players[:300]
                 print("OK serve (index.html + /api/health + /api/players/Bobycraft)")
             finally:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=15)
-                except subprocess.TimeoutExpired:  # pragma: no cover
-                    proc.kill()
+                _stop_process_tree(proc)
+                time.sleep(1.5)
         finally:
             fake.stop()
 
