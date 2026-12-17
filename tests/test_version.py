@@ -92,7 +92,7 @@ def test_workflow_de_release_existe_y_publica_windows_y_mac():
     assert workflow.exists(), "falta .github/workflows/release.yml"
     text = workflow.read_text(encoding="utf-8")
     assert "workflow_dispatch:" in text
-    assert "windows-latest" in text and "macos-15" in text
+    assert "windows-latest" in text and "macos-latest" in text and "macos-15-intel" in text
     assert "actions/upload-artifact" in text
     assert "scripts/build_exe.py" in text and "scripts/smoke_exe.py" in text
     assert "scripts/publish_release.sh" in text
