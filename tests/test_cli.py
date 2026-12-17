@@ -395,6 +395,75 @@ def test_cli_find_avisa_de_servidores_con_lista_oculta(tmp_path: Path):
         assert f"127.0.0.1:{fake.port}" in r.output
 
 
+def test_cli_find_sin_lista_oculta_explica_el_caso_hypixel(tmp_path: Path):
+    """Si nadie oculta la lista y el jugador no aparece, se explica el caso Hypixel/CubeCraft."""
+    from tests.slp_fakes import FakeServerThread, status_payload
+
+    db = tmp_path / "normal.db"
+    servers = tmp_path / "servers.txt"
+    with FakeServerThread(
+        status_payload(online=2, players=[{"name": "Bobycraft", "id": BOBY}])
+    ) as fake:
+        servers.write_text(f"127.0.0.1:{fake.port} | Normal\n", encoding="utf-8")
+        base = ["--db", str(db), "--servers", str(servers), "--timeout", "1.5", "--utc"]
+        assert runner.invoke(app, base + ["scan", "--once", "-q"]).exit_code == 0
+        r = runner.invoke(app, base + ["find", "MiCuentaPremium"])
+        assert r.exit_code == 1, r.output
+        assert "No se ha encontrado a" in r.output
+        assert "ocultan la lista de jugadores" in r.output
+        flat = " ".join(r.output.split())
+        assert "Hypixel" in flat and "CubeCraft" in flat
+        assert "mctracker check mc.hypixel.net" in flat
+
+        # Con --json: stdout sigue siendo JSON válido y el aviso va a stderr.
+        r = runner.invoke(app, base + ["find", "MiCuentaPremium", "--json"])
+        assert r.exit_code == 1, r.output
+        assert json.loads(r.stdout) == []
+        assert "Hypixel" in (r.stderr or "")
+
+
+def test_cli_scan_y_check_avisan_de_lista_oculta(tmp_path: Path):
+    from tests.slp_fakes import FakeServerThread, status_payload
+
+    db = tmp_path / "hidden2.db"
+    servers = tmp_path / "servers.txt"
+    payload = status_payload(online=27745, maximum=200000, include_sample=False)
+    with FakeServerThread(payload) as fake:
+        servers.write_text(f"127.0.0.1:{fake.port} | Hypixel\n", encoding="utf-8")
+        base = ["--db", str(db), "--servers", str(servers), "--timeout", "1.5", "--utc"]
+        r = runner.invoke(app, base + ["scan", "--once", "-q"])
+        assert r.exit_code == 0, r.output
+        assert "ocultan la lista de jugadores" in r.output
+        assert "Hypixel, CubeCraft" in r.output
+        assert "no es un fallo de mctracker" in r.output
+
+        r = runner.invoke(app, base + ["scan", "--once", "-q", "--json"])
+        data = json.loads(r.stdout)
+        assert data["sample_hidden"] == 1
+        assert "Hypixel" in data["hidden_sample_note"]
+        assert data["results"][0]["sample_visible"] is False
+        assert data["results"][0]["sample_hidden"] is True
+        assert "no es un fallo de mctracker" in data["results"][0]["hidden_sample_note"]
+
+        r = runner.invoke(
+            app, ["--db", str(db), "--timeout", "1.5", "check", f"127.0.0.1:{fake.port}"]
+        )
+        assert r.exit_code == 0, r.output
+        assert "oculta la lista de jugadores" in r.output
+        assert "Hypixel, CubeCraft" in r.output
+        r = runner.invoke(
+            app, ["--db", str(db), "--timeout", "1.5", "check", f"127.0.0.1:{fake.port}", "--json"]
+        )
+        data = json.loads(r.stdout)
+        assert data["sample_visible"] is False and data["sample_hidden"] is True
+        assert "Hypixel, CubeCraft" in data["hidden_sample_note"]
+
+        # Ver servidores: se marca cuál oculta la lista.
+        r = runner.invoke(app, base + ["servers"])
+        assert r.exit_code == 0, r.output
+        assert "oculta" in r.output
+
+
 def test_cli_find_sin_terminos_validos(tmp_path: Path):
     from tests.slp_fakes import FakeServerThread
 
@@ -477,6 +546,72 @@ async def test_api_players_search_incluye_servidores_con_lista_oculta(api_client
     assert [h["address"] for h in data["hidden_servers"]] == ["oculto.ejemplo.net:25565"]
     assert data["hidden_servers"][0]["label"] == "Oculto"
     assert data["hidden_servers"][0]["last_scan_at_iso"].endswith("+00:00")
+
+
+async def test_api_players_search_avisa_de_lista_oculta_o_de_hypixel(api_client):
+    client, web_app = api_client
+    from mctracker.database import Database
+    from mctracker.models import ScanResult, ServerTarget, StatusSnapshot
+
+    # Sin servidores con lista oculta: aviso genérico cuando algo no se encuentra.
+    r = await client.get("/api/players/search?names=Bobycraft,Nadie")
+    data = r.json()
+    assert data["not_found"] == ["Nadie"]
+    assert data["hidden_servers"] == []
+    assert data["hidden_sample_note"] is None
+    assert "Hypixel" in data["not_found_hint"]
+    # Si se encuentra todo, no hace falta el recordatorio.
+    r = await client.get("/api/players/search?names=Bobycraft")
+    assert r.json()["not_found_hint"] is None and r.json()["hidden_sample_note"] is None
+
+    # Con un servidor que oculta la lista: aviso con nombres y explicación.
+    db: Database = web_app.state.db
+    await db.record_scan(
+        ScanResult(
+            target=ServerTarget("mc.hypixel.net", 25565, label="Hypixel"),
+            online=True,
+            scanned_at=int(time.time()),
+            resolved_host="mc.hypixel.net",
+            resolved_port=25565,
+            status=StatusSnapshot(
+                players_online=27000, players_max=200000, sample=(), version_name="1.8/26.4", source="test"
+            ),
+        )
+    )
+    r = await client.get("/api/players/search?names=Nadie")
+    data = r.json()
+    assert [h["address"] for h in data["hidden_servers"]] == ["mc.hypixel.net:25565"]
+    note = data["hidden_sample_note"]
+    assert "Hypixel (mc.hypixel.net:25565)" in note
+    assert "no es un fallo de mctracker" in note
+    assert "Hypixel, CubeCraft" in note
+    assert data["not_found_hint"] is None
+
+
+async def test_api_player_incluye_servidores_con_lista_oculta(api_client):
+    client, web_app = api_client
+    from mctracker.database import Database
+    from mctracker.models import ScanResult, ServerTarget, StatusSnapshot
+
+    db: Database = web_app.state.db
+    await db.record_scan(
+        ScanResult(
+            target=ServerTarget("mc.hypixel.net", 25565, label="Hypixel"),
+            online=True,
+            scanned_at=int(time.time()),
+            resolved_host="mc.hypixel.net",
+            resolved_port=25565,
+            status=StatusSnapshot(
+                players_online=27000, players_max=200000, sample=(), version_name="1.8/26.4", source="test"
+            ),
+        )
+    )
+    r = await client.get("/api/players/Bobycraft")
+    assert r.status_code == 200
+    hidden = r.json()["hidden_servers"]
+    assert [h["address"] for h in hidden] == ["mc.hypixel.net:25565"]
+    assert hidden[0]["label"] == "Hypixel"
+    assert hidden[0]["last_scan_at_iso"].endswith("+00:00")
 
 
 async def test_api_players_search_no_duplica_jugador(api_client):

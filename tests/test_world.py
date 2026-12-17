@@ -432,6 +432,63 @@ def test_cli_world_encuentra_jugador_en_servidor_falso(tmp_path: Path, monkeypat
     _ = seed_db  # silencia el aviso de función no usada en algunos linters
 
 
+def test_cli_world_avisa_de_servidores_con_lista_oculta(tmp_path: Path, monkeypatch):
+    """Si los servidores consultados ocultan la lista, world lo explica (no un «no encontrado» seco)."""
+    import mctracker.cli as cli_mod
+    from mctracker.models import ScanResult, ServerTarget, StatusSnapshot
+    from mctracker.scanner import CycleSummary
+
+    db = tmp_path / "m.db"
+    servers = tmp_path / "servers.txt"
+
+    def fake_fetch(url: str, timeout: float = 0, **_: Any) -> HttpResult:
+        return _json_result(url, {"servers": [{"address": "mc.hypixel.net"}]})
+
+    monkeypatch.setattr(catalog, "fetch", fake_fetch)
+
+    async def fake_batched(db, targets, *, timeout, concurrency, use_srv, parse_errors, batch_size, on_progress, keep_results):
+        await db.record_scan(
+            ScanResult(
+                target=ServerTarget("mc.hypixel.net", 25565, label="Hypixel"),
+                online=True,
+                scanned_at=int(__import__("time").time()),
+                resolved_host="mc.hypixel.net",
+                resolved_port=25565,
+                status=StatusSnapshot(
+                    players_online=27000, players_max=200000, sample=(), version_name="1.8/26.4", source="test"
+                ),
+            )
+        )
+        return CycleSummary(
+            started_at=int(__import__("time").time()),
+            finished_at=int(__import__("time").time()),
+            total=len(targets),
+            online=1,
+            sample_hidden=1,
+            duration_seconds=0.1,
+        )
+
+    monkeypatch.setattr(cli_mod, "run_batched_cycle", fake_batched)
+    r = runner.invoke(
+        app,
+        ["--db", str(db), "--servers", str(servers), "world", "MiCuenta", "--source", "ccl"],
+    )
+    assert r.exit_code == 1, r.output
+    flat = " ".join(r.output.split())
+    assert "1 servidor(es) ocultan la lista de jugadores" in flat
+    assert "Hypixel (mc.hypixel.net:25565)" in flat
+    assert "no es un fallo de mctracker" in flat
+
+    r = runner.invoke(
+        app,
+        ["--db", str(db), "--servers", str(servers), "world", "MiCuenta", "--source", "ccl", "--json"],
+    )
+    payload = json.loads(r.output[r.output.index("{") :])
+    assert payload["world"]["servers_queried"] == 1
+    assert [h["address"] for h in payload["hidden_sample_servers"]] == ["mc.hypixel.net:25565"]
+    assert "no es un fallo de mctracker" in payload["hidden_sample_note"]
+
+
 def test_cli_world_sin_jugador_devuelve_2(tmp_path: Path):
     r = runner.invoke(
         app,

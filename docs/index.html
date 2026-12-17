@@ -195,7 +195,7 @@
 
 <!-- ================= PORTADA ================= -->
 <div class="hero wrap" id="inicio">
-  <span class="kicker">🧭 v0.9.0 · Python 3.11+ · SQLite · CLI + Web local</span>
+  <span class="kicker">🧭 v0.9.1 · Python 3.11+ · SQLite · CLI + Web local</span>
   <h1>¿En qué servidor está jugando <em>Bobycraft</em>?</h1>
   <p class="lead">
     <strong>mctracker</strong> vigila los servidores de Minecraft Java que tú elijas, apunta en una libreta
@@ -378,7 +378,7 @@ cd mctracker</code></pre>
 source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 pip install -e .</code></pre>
-        <p>Comprueba que funciona: <code>mctracker --version</code> → debe decir <code>mctracker 0.9.0</code>.</p>
+        <p>Comprueba que funciona: <code>mctracker --version</code> → debe decir <code>mctracker 0.9.1</code>.</p>
       </div>
       <div class="step">
         <h3>Prepara tu lista de servidores</h3>
@@ -474,7 +474,14 @@ Primera vez visto / Última vez           → cuándo se le vio por primera y ú
 Duración total · Visitas · Servidores    → tiempo acumulado, nº de visitas y nº de servidores
 <span class="c-green">conectado ahora</span> / <span class="c-dim">—</span>                          → estado en cada servidor de la tabla
 <span class="c-yel">No se ha encontrado a X</span>                  → ese nombre no está en la libreta (prueba --partial)
-<span class="c-yel">Aviso: N servidor(es) ocultan la lista</span>  → en esos no se puede confirmar quién está dentro</code></pre>
+<span class="c-yel">Aviso: N servidor(es) ocultan la lista</span>  → en esos no se puede confirmar quién está dentro
+<span class="c-yel">…ocultan la lista de jugadores a propósito</span> → Hypixel/CubeCraft no publican nombres (no es fallo de mctracker)</code></pre>
+    <div class="note">
+      <strong>¿Buscabas en Hypixel?</strong> <code>mc.hypixel.net</code> responde al ping (~27 000 jugadores) pero envía
+      <code>players.sample: []</code>, así que <code>find</code> no puede ver quién está dentro aunque estés conectado. Desde la 0.9.1
+      mctracker lo explica en el aviso; <code>mctracker check mc.hypixel.net</code> lo confirma («el servidor oculta la lista de jugadores»).
+      Para que <code>find</code> vea nombres hace falta un servidor que publique la lista (vanilla, comunidad pequeña/mediana, Minehut o uno propio).
+    </div>
 
     <h3>Ejemplos de búsqueda</h3>
 <pre><code>mctracker find Bobycraft                  # un jugador
@@ -507,7 +514,7 @@ mctracker serve --port 8000 --scan --interval 120   # además escanea en segundo
       <table>
         <thead><tr><th>Método</th><th>Ruta</th><th>Qué devuelve</th></tr></thead>
         <tbody>
-          <tr><td><span class="pill g">GET</span></td><td><code>/api/players/search?names=a,b&amp;partial=&amp;history=</code></td><td>Varios jugadores a la vez (separados por comas): <code>queries</code>, <code>found_players</code>, <code>not_found</code>, <code>online_players</code>, <code>hidden_servers</code>, <code>results</code>.</td></tr>
+          <tr><td><span class="pill g">GET</span></td><td><code>/api/players/search?names=a,b&amp;partial=&amp;history=</code></td><td>Varios jugadores a la vez (separados por comas): <code>queries</code>, <code>found_players</code>, <code>not_found</code>, <code>online_players</code>, <code>hidden_servers</code>, <code>hidden_sample_note</code>, <code>not_found_hint</code>, <code>results</code>.</td></tr>
           <tr><td><span class="pill g">GET</span></td><td><code>/api/players/{nombre}?partial=&amp;history=</code></td><td>Historial de un jugador (nombre o UUID). 404 si no está.</td></tr>
           <tr><td><span class="pill g">GET</span></td><td><code>/api/players?search=&amp;limit=&amp;offset=</code></td><td>Lista de jugadores conocidos.</td></tr>
           <tr><td><span class="pill g">GET</span></td><td><code>/api/servers</code></td><td>Servidores registrados y su último estado.</td></tr>
@@ -606,10 +613,15 @@ pytest -q        # levantan servidores SLP falsos en 127.0.0.1, sin internet</co
     <p class="sub">Lo que suele pasar cuando algo «no funciona» (casi siempre tiene explicación).</p>
 
     <details>
-      <summary>No aparecen jugadores de Hypixel, CubeCraft u otros servidores grandes</summary>
+      <summary>No aparecen jugadores de Hypixel, CubeCraft u otros servidores grandes (aunque esté conectado)</summary>
       <div class="body">Esos servidores <strong>ocultan la lista de jugadores</strong> (<code>players.sample</code> vacío o ausente, a veces con publicidad).
-      mctracker lo detecta, lo marca como <em>lista oculta</em> y sigue guardando <code>players_online</code>. No es un fallo tuyo:
-      en ellos no se puede saber quién está dentro con este método. Los servidores vanilla y las comunidades pequeñas/medianas sí suelen mostrar la lista.</div>
+      mctracker lo detecta, lo marca como <em>lista oculta</em> y sigue guardando <code>players_online</code>. No es un fallo tuyo ni de mctracker:
+      en ellos no se sabe quién está dentro con el Server List Ping. Comprobado en vivo: <code>mc.hypixel.net</code> responde online
+      (~27 000/200 000) pero con <code>players.sample: []</code>, así que <code>mctracker find</code> no puede ver tu nombre. Desde la 0.9.1
+      <code>find</code> te lo explica en vez de un «no encontrado» seco, y <code>mctracker check mc.hypixel.net</code> dice «el servidor oculta la
+      lista de jugadores». Los servidores vanilla y las comunidades pequeñas/medianas sí suelen mostrar la lista (ahí <code>find</code> funciona).
+      Si tienes clave de <a href="https://developer.hypixel.net/">developer.hypixel.net</a>, <code>GET https://api.hypixel.net/v2/status?uuid=&lt;uuid&gt;</code>
+      con la cabecera <code>API-Key</code> dice si tu cuenta está online y en qué juego.</div>
     </details>
     <details>
       <summary>Un servidor sale como «sin respuesta SLP» u «offline»</summary>
@@ -655,7 +667,7 @@ pytest -q        # levantan servidores SLP falsos en 127.0.0.1, sin internet</co
 <footer>
   <div class="wrap">
     <div>
-      <strong>mctracker</strong> · v0.9.0 · Python 3.11+ · SQLite · CLI + API/Web local · <a href="https://github.com/Isacrack/mctracker">GitHub</a>
+      <strong>mctracker</strong> · v0.9.1 · Python 3.11+ · SQLite · CLI + API/Web local · <a href="https://github.com/Isacrack/mctracker">GitHub</a>
     </div>
     <div>Hecho con 🧩 para que encontrar a tus amigos sea fácil.</div>
   </div>

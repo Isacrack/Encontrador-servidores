@@ -245,10 +245,16 @@ function renderPlayer(p, showHistory, query) {
   </div>`;
 }
 
-function renderHiddenNotice(hiddenServers) {
-  if (!hiddenServers || !hiddenServers.length) return "";
-  const list = hiddenServers.map((s) => (s.label ? `<strong>${esc(s.label)}</strong> (${esc(s.address)})` : esc(s.address))).join(", ");
-  return `<div class="notice">Aviso: ${hiddenServers.length} servidor(es) ocultan la lista de jugadores (${list}). En ellos no se puede confirmar si alguien está conectado.</div>`;
+function renderHiddenNotice(hiddenServers, note, hint) {
+  if (hiddenServers && hiddenServers.length) {
+    const list = hiddenServers.map((s) => (s.label ? `<strong>${esc(s.label)}</strong> (${esc(s.address)})` : esc(s.address))).join(", ");
+    const extra = note
+      ? `<br><span class="small">${esc(note)}</span>`
+      : `<br><span class="small">En ellos no se puede confirmar si alguien está conectado.</span>`;
+    return `<div class="notice">Aviso: ${hiddenServers.length} servidor(es) ocultan la lista de jugadores (${list}).${extra}</div>`;
+  }
+  if (hint) return `<div class="notice">${esc(hint)}</div>`;
+  return "";
 }
 
 async function searchPlayer(ev) {
@@ -277,11 +283,17 @@ async function searchPlayer(ev) {
         html += data.players.map((p) => renderPlayer(p, history)).join("");
       } catch (err) {
         if (/no encontrado/i.test(err.message)) {
-          // Aprovechamos el endpoint múltiple para saber si hay servidores con lista oculta.
-          let hidden = [];
-          try { hidden = (await api(`/api/players/search?names=${encodeURIComponent(q)}&partial=${partial}&history=${history}`)).hidden_servers || []; } catch { /* opcional */ }
+          // Aprovechamos el endpoint múltiple para saber si hay servidores con lista
+          // oculta y el aviso que explica por qué no aparecen nombres (Hypixel…).
+          let hidden = [], note = null, hint = null;
+          try {
+            const extra = await api(`/api/players/search?names=${encodeURIComponent(q)}&partial=${partial}&history=${history}`);
+            hidden = extra.hidden_servers || [];
+            note = extra.hidden_sample_note || null;
+            hint = extra.not_found_hint || null;
+          } catch { /* opcional */ }
           html += `<div class="card"><div class="empty">No se ha encontrado a <strong>${esc(q)}</strong> en la base de datos.<br><span class="small">Prueba a marcar «Coincidencia parcial».</span></div></div>`;
-          html += renderHiddenNotice(hidden);
+          html += renderHiddenNotice(hidden, note, hint);
         } else {
           throw err;
         }
@@ -309,7 +321,7 @@ async function searchPlayer(ev) {
       if (data.not_found.length) {
         html += `<div class="card"><div class="empty">Sin resultados para: ${data.not_found.map((q) => `<strong>${esc(q)}</strong>`).join(", ")}${partial ? "" : `<br><span class="small">Prueba a marcar «Coincidencia parcial».</span>`}</div></div>`;
       }
-      html += renderHiddenNotice(data.hidden_servers);
+      html += renderHiddenNotice(data.hidden_servers, data.hidden_sample_note, data.not_found_hint);
     }
     box.innerHTML = html;
   } catch (err) {
