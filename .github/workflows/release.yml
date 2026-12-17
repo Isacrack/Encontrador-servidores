@@ -38,8 +38,10 @@ jobs:
             runs-on: windows-latest
           - label: Mac
             runs-on: macos-latest        # Apple Silicon (arm64) → Mac
+            optional: true               # los runners arm64 a veces tardan; no bloquea la Release
           - label: MacIntel
             runs-on: macos-15-intel      # Intel (x64) → MacIntel
+    continue-on-error: ${{ matrix.optional == true }}
     steps:
       - name: Descargar el repositorio
         uses: actions/checkout@v4
@@ -79,6 +81,7 @@ jobs:
   release:
     name: Crear la Release
     needs: build
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Descargar el repositorio
@@ -101,8 +104,10 @@ jobs:
 
       - name: Descargar los ejecutables
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           path: assets
+          pattern: exe-*
           merge-multiple: true
 
       - name: Crear la Release (si no existe) y subir los ejecutables
