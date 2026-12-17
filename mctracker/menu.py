@@ -38,8 +38,9 @@ MENU_ITEMS: tuple[tuple[str, str, str], ...] = (
 
 
 def _console() -> Console:
-    # force_terminal para que los colores/paneles se vean también en consolas de Windows.
-    return Console(highlight=False, soft_wrap=False)
+    # legacy_windows=False permite las cajas Unicode del panel también en consolas de Windows
+    # (el ejecutable fuerza UTF-8 en la consola al arrancar).
+    return Console(highlight=False, soft_wrap=False, legacy_windows=False)
 
 
 def render_menu(settings: Settings) -> Panel:
