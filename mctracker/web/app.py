@@ -23,6 +23,7 @@ from ..config import Settings
 from ..database import DEFAULT_STALE_AFTER, Database, DatabaseError
 from ..formatting import fmt_iso, fmt_ts
 from ..normalize import split_player_queries
+from ..notices import GENERIC_HIDDEN_HINT, hidden_sample_note
 from ..scanner import CycleSummary, scan_forever
 from ..servers_file import ServersFileError
 
@@ -125,6 +126,13 @@ async def _run_scanner(settings: Settings) -> int:
             "online": summary.online,
             "offline": summary.offline,
             "sample_hidden": summary.sample_hidden,
+            "hidden_sample_note": hidden_sample_note(
+                [
+                    {"address": r.target.address, "label": r.target.label}
+                    for r in summary.results
+                    if r.online and r.status is not None and not r.status.sample_visible
+                ]
+            ),
             "new_sightings": summary.new_sightings,
             "updated_sightings": summary.updated_sightings,
         }
@@ -246,6 +254,15 @@ async def api_players_search(
             }
         )
 
+    hidden_payload = [
+        {
+            "address": s["address"],
+            "label": s["label"],
+            "last_scan_at_iso": fmt_iso(s["last_scan_at"]),
+            "players_online": s["players_online"],
+        }
+        for s in hidden
+    ]
     return {
         "queries": queries,
         "partial": partial,
@@ -255,15 +272,9 @@ async def api_players_search(
         "found_players": found_players,
         "not_found": not_found,
         "online_players": online_players,
-        "hidden_servers": [
-            {
-                "address": s["address"],
-                "label": s["label"],
-                "last_scan_at_iso": fmt_iso(s["last_scan_at"]),
-                "players_online": s["players_online"],
-            }
-            for s in hidden
-        ],
+        "hidden_servers": hidden_payload,
+        "hidden_sample_note": hidden_sample_note(hidden_payload),
+        "not_found_hint": GENERIC_HIDDEN_HINT if not_found and not hidden_payload else None,
         "results": results,
     }
 
@@ -278,7 +289,21 @@ async def api_player(
     if not results:
         raise HTTPException(status_code=404, detail=f"jugador '{name}' no encontrado")
     players = [_serialize_player_result(p, history=history) for p in results]
-    return {"query": name, "partial": partial, "count": len(players), "players": players}
+    return {
+        "query": name,
+        "partial": partial,
+        "count": len(players),
+        "players": players,
+        "hidden_servers": [
+            {
+                "address": s["address"],
+                "label": s["label"],
+                "last_scan_at_iso": fmt_iso(s["last_scan_at"]),
+                "players_online": s["players_online"],
+            }
+            for s in await state.database.hidden_sample_servers()
+        ],
+    }
 
 
 @app.get("/api/servers")

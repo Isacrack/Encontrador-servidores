@@ -1,19 +1,19 @@
 # mctracker — Encontrador de servidores y jugadores de Minecraft
 
-**Versión 0.9.0** · Python 3.11+ · SQLite · CLI + API/Web local
+**Versión 0.9.1** · Python 3.11+ · SQLite · CLI + API/Web local
 
-**Novedades en 0.9.0**: **más servidores por defecto y modernos** 🚀. Se añaden
-**Minehut** (servidores gratuitos 1.21/26.x, API pública sin clave) y **ServerBuddy**
-(directorio Java de ~5 000), el catálogo **CCL** vuelve a funcionar (estaba en la rama
-`master`) y `BreakBlocks` ya lee bien sus resultados (20 por página, campo `address`).
-Las fuentes que fallan se toleran mejor: respuestas con otro formato (listas sueltas,
-`data.servers`…), texto/HTML con direcciones, URLs alternativas, y los certificados HTTPS
-**caducados** de algunos directorios se aceptan solo en lecturas públicas (la respuesta se
-marca como «sin verificar»; `MCTRACKER_TLS_STRICT=1` lo prohíbe). El handshake usa ya el
-protocolo moderno (778 = Minecraft 26.4). Se corrige el recuento del modo mundial, que decía
-«0 online» aunque hubiera servidores en línea, y ahora muestra también «N offline».
-Nuevo grupo `--source hosting`. Se probaron antes: `world`, `discover`/`sources`, el menú
-interactivo, los ejecutables `Mctracker-<versión>-<SO>`, GitHub Pages y las Releases.
+**Novedades en 0.9.1**: **avisos claros cuando un servidor oculta la lista de jugadores** 🙈.
+Si un servidor grande (Hypixel, CubeCraft…) responde al ping y publica cuánta gente hay pero
+no sus nombres (`players.sample` vacío), mctracker ya no deja un «no encontrado» a medias:
+`find` lo explica (con el aviso de qué servidores lo ocultan y por qué no es un fallo de la
+herramienta), `scan`/`world` lo dicen en el resumen, `check` añade la nota al panel y la web
+muestra el aviso completo. Si no hay ningún servidor con lista oculta, `find` recuerda que
+Hypixel/CubeCraft lo hacen a propósito y sugiere `mctracker check mc.hypixel.net`. El JSON
+`find --json` no cambia (el aviso va a stderr); `/api/players/search` añade
+`hidden_sample_note` y `not_found_hint`, `/api/players/{nombre}` añade `hidden_servers`, y
+`scan --json`/`check --json`/`world --json` incluyen `hidden_sample_note` y `sample_hidden`.
+Se mantiene todo lo de 0.9.0 (Minehut, ServerBuddy, CCL, BreakBlocks, TLS caducado opt-in,
+protocolo 778 y recuento online/offline del mundo).
 
 🌐 **Página web (GitHub Pages)**: <https://isacrack.github.io/mctracker/> — incluye la explicación
 fácil para alguien de 10 años, guía paso a paso, comandos, API y FAQ.
@@ -37,6 +37,16 @@ desde la terminal o desde una pequeña web local.
 > `players_online` siempre, pero solo guarda nombres cuando el servidor los publica de verdad
 > (servidores vanilla, comunidades pequeñas, servidores con plugins que dejan la muestra visible…).
 > En `servers.txt` hay ejemplos; lo suyo es poner tus servidores habituales.
+>
+> **Caso Hypixel (comprobado en vivo)**: `mc.hypixel.net` responde online (~27 000/200 000,
+> versión «Requires MC 1.8 / 1.21») pero envía `players.sample: []`, así que **ningún nombre
+> aparece** en `mctracker find`, por mucho que estés conectado con tu cuenta premium. No es un
+> fallo de mctracker ni del protocolo: Hypixel no publica quién está dentro en el Server List Ping.
+> `mctracker check mc.hypixel.net` lo muestra como «el servidor oculta la lista de jugadores».
+> Si tienes clave propia de la API de Hypixel (`developer.hypixel.net`), `GET
+> https://api.hypixel.net/v2/status?uuid=<uuid>` con la cabecera `API-Key` indica si *tu* cuenta
+> está online y en qué `gameType` (depende de tu ajuste de privacidad en `/settings`); mctracker no
+> la usa porque necesita tu clave y no da la lista de un lobby.
 
 ---
 
@@ -177,7 +187,7 @@ Si prefieres no instalar el paquete, todos los comandos funcionan igual con
 Comprobar que todo está bien:
 
 ```bash
-mctracker --version                  # mctracker 0.9.0
+mctracker --version                  # mctracker 0.9.1
 mctracker --help
 ```
 
@@ -240,8 +250,11 @@ mctracker find Bobycraft,OtroJugador --json    # una entrada por término buscad
 La salida indica para cada jugador si está **conectado ahora** (y en qué servidor), sus servidores
 con primera/última vez, duración total, número de visitas y sesiones (`--history`). Los términos no
 encontrados se listan al final; si algún servidor monitorizado oculta la lista de jugadores
-(`sample_hidden`) se avisa de que ahí no se puede confirmar quién está conectado. Código de salida:
-`0` si al menos un término se encontró, `1` si ninguno.
+(`sample_hidden`) se avisa de cuáles son y de que ahí no se puede confirmar quién está conectado
+(Hypixel, CubeCraft… lo hacen a propósito; no es un fallo de mctracker). Si ninguno la oculta, se
+recuerda igualmente el caso de los servidores grandes y se sugiere
+`mctracker check mc.hypixel.net`. Con `--json`, el aviso va a stderr para no ensuciar el JSON.
+Código de salida: `0` si al menos un término se encontró, `1` si ninguno.
 
 Salida típica:
 
@@ -264,6 +277,20 @@ Formato JSON:
 - Varios términos: lista de entradas `{"query", "found", "online_now", "players": [...]}` en el orden
   de búsqueda, incluidas las no encontradas. Cada jugador incluye `online_now`, `online_servers`,
   `servers_count`, `visits`, `total_seconds` y `sightings` (cada uno con `total_seconds` y `sessions`).
+
+Ejemplo de lo que se ve cuando el servidor oculta la lista (p. ej. Hypixel):
+
+```
+No se ha encontrado a MiCuenta en la base de datos.
+Prueba con --partial para buscar nombres que contengan ese texto.
+Aviso: 1 servidor(es) ocultan la lista de jugadores (Hypixel (mc.hypixel.net:25565)):
+en ellos no se puede confirmar si alguien está conectado. Los servidores grandes
+(Hypixel, CubeCraft…) ocultan la lista de jugadores a propósito: responden al ping y
+dicen cuánta gente hay, pero no quién está dentro. Ahí no se pueden ver nombres por
+Server List Ping (no es un fallo de mctracker); para encontrar a alguien por nombre
+hace falta un servidor que publique la lista (vanilla, comunidad pequeña o mediana,
+Minehut o uno propio).
+```
 
 ### 3.4 Otros comandos
 
@@ -440,8 +467,12 @@ servidores con la lista de jugadores oculta. La API REST está en `/docs` (Swagg
 | GET | `/api/health` | Estado del servicio |
 
 `/api/players/search` devuelve `queries`, `found`, `found_players`, `not_found`, `online_players`
-(jugadores conectados ahora y en qué servidores), `hidden_servers` (servidores que ocultan la lista)
-y `results` (una entrada `{query, found, online_now, players}` por término, en el orden pedido).
+(jugadores conectados ahora y en qué servidores), `hidden_servers` (servidores que ocultan la lista),
+`hidden_sample_note` (explicación si los hay), `not_found_hint` (recordatorio Hypixel/CubeCraft si
+hay términos no encontrados y nadie oculta la lista) y `results` (una entrada
+`{query, found, online_now, players}` por término, en el orden pedido).
+`/api/players/{nombre}` incluye además `hidden_servers` para que la web pueda avisar; `scan --json`,
+`check --json` y `world --json` añaden `sample_hidden`/`hidden_sample_note`.
 
 > Para exponerlo fuera de tu máquina usa `--host 0.0.0.0` con cuidado (no hay autenticación).
 
@@ -573,8 +604,13 @@ que el paquete, así que un despiste se detecta al pasar los tests.)
   igualmente, pero instala `requirements.txt` para tener SRV/DNS y el camino principal.
 - **Un servidor sale "sin respuesta SLP"**: aceptó el TCP pero cerró sin contestar (firewall o
   anti-bot delante). No es un fallo tuyo; ese servidor no permite SLP desde tu red.
-- **No aparecen jugadores de Hypixel/CubeCraft**: ocultan `players.sample`; verás `players_online`
-  y el aviso "lista oculta", pero no nombres.
+- **No aparecen jugadores de Hypixel/CubeCraft** (aunque estés conectado con tu cuenta premium):
+  ocultan `players.sample`; verás `players_online` y el aviso «lista oculta», pero no nombres.
+  Compruébalo con `mctracker check mc.hypixel.net` (sale «el servidor oculta la lista de
+  jugadores»). `find` ahora te lo explica en vez de un «no encontrado» seco. Para que `find`
+  encuentre nombres hace falta un servidor que publique la lista (vanilla, comunidad pequeña o
+  mediana, Minehut o uno propio); si tienes clave de `developer.hypixel.net`,
+  `GET https://api.hypixel.net/v2/status?uuid=<uuid>` con `API-Key` dice si tu cuenta está online.
 - **"No existe la base de datos"**: ejecuta antes `mctracker scan` (o `mctracker init`).
 - **Windows**: si `python3` no existe usa `py -3.11`; el resto de comandos es igual.
 - **Quiero empezar de cero**: borra `data/mctracker.db*` (y vuelve a escanear).

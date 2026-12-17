@@ -36,6 +36,11 @@ from .discovery import (
     write_download_file,
 )
 from .normalize import split_player_queries
+from .notices import (
+    GENERIC_HIDDEN_HINT,
+    HIDDEN_SAMPLE_EXPLANATION,
+    hidden_sample_note,
+)
 from .servers_file import ServersFileError, parse_server_line
 
 console = Console()
@@ -169,6 +174,13 @@ def _print_cycle_summary(summary: CycleSummary, state: CliState) -> None:
         f"{summary.sample_hidden} con lista oculta · "
         f"{summary.new_sightings} avistamientos nuevos, {summary.updated_sightings} actualizados · {duration}"
     )
+    if summary.sample_hidden:
+        console.print(
+            f"[dim]{summary.sample_hidden} servidor(es) ocultan la lista de jugadores: responden al ping "
+            "y publican cuánta gente hay, pero no los nombres (Hypixel, CubeCraft… lo hacen a propósito; "
+            "no es un fallo de mctracker). Para ver nombres hace falta un servidor que publique "
+            "players.sample; «mctracker servers» marca cuáles están ocultas.[/dim]"
+        )
     for line_no, raw, message in summary.parse_errors:
         err_console.print(f"[yellow]servers.txt:{line_no}[/yellow] {raw!r}: {message}")
 
@@ -337,6 +349,7 @@ async def _run_single_cycle(
             "online": summary.online,
             "offline": summary.offline,
             "sample_hidden": summary.sample_hidden,
+            "hidden_sample_note": HIDDEN_SAMPLE_EXPLANATION if summary.sample_hidden else None,
             "new_sightings": summary.new_sightings,
             "updated_sightings": summary.updated_sightings,
             "parse_errors": [
@@ -368,6 +381,8 @@ def _scan_result_dict(result: ScanResult) -> dict:
                 "players_online": s.players_online,
                 "players_max": s.players_max,
                 "sample_visible": s.sample_visible,
+                "sample_hidden": not s.sample_visible,
+                "hidden_sample_note": HIDDEN_SAMPLE_EXPLANATION if not s.sample_visible else None,
                 "version": s.version_name,
                 "motd": s.motd,
                 "latency_ms": round(s.latency_ms, 1) if s.latency_ms is not None else None,
@@ -423,10 +438,13 @@ def find(
         _handle_db_error(exc)
         return  # pragma: no cover
 
+    not_found = [e.query for e in entries if not e.found]
+
     if json_output:
         # Compatibilidad: con un único término se mantiene la lista plana de
         # jugadores (formato original). Con varios, se devuelve una entrada por
-        # término (incluidos los no encontrados).
+        # término (incluidos los no encontrados). El aviso de lista oculta va a
+        # stderr para no romper el JSON.
         if len(entries) == 1:
             payload: list[dict] = [p.to_dict() for p in entries[0].players]
             found_any = entries[0].found
@@ -434,6 +452,8 @@ def find(
             payload = [e.to_dict() for e in entries]
             found_any = any(e.found for e in entries)
         typer.echo(jsonlib.dumps(payload, ensure_ascii=False, indent=2))
+        if not_found:
+            _print_hidden_sample_advice(hidden_servers, out=err_console)
         raise typer.Exit(code=0 if found_any else 1)
 
     any_found = False
@@ -442,11 +462,28 @@ def find(
             any_found = True
             _print_player(player, state, show_sessions=history, query=entry.query)
 
-    not_found = [e.query for e in entries if not e.found]
     if not_found:
         _print_not_found(not_found, partial=partial, hidden_servers=hidden_servers)
 
     raise typer.Exit(code=0 if any_found else 1)
+
+
+def _print_hidden_sample_advice(
+    hidden_servers: list[dict], *, out: Console | None = None
+) -> None:
+    """Explica por qué en algunos servidores no aparecen nombres de jugadores.
+
+    Con servidores que ocultan la lista (``sample_hidden``) enumera cuáles son
+    (recortado si hay muchos) y por qué no se puede confirmar quién está dentro;
+    si no hay ninguno en la base de datos, recuerda que los grandes (Hypixel,
+    CubeCraft…) lo hacen a propósito.
+    """
+    target = out or console
+    note = hidden_sample_note(hidden_servers)
+    if note is not None:
+        target.print(f"[yellow]Aviso:[/yellow] {note}")
+    else:
+        target.print(f"[dim]{GENERIC_HIDDEN_HINT}[/dim]")
 
 
 def _print_not_found(queries: list[str], *, partial: bool, hidden_servers: list[dict]) -> None:
@@ -457,12 +494,7 @@ def _print_not_found(queries: list[str], *, partial: bool, hidden_servers: list[
         console.print(f"[yellow]No se han encontrado en la base de datos:[/yellow] {names}")
     if not partial:
         console.print("[dim]Prueba con --partial para buscar nombres que contengan ese texto.[/dim]")
-    if hidden_servers:
-        addresses = ", ".join(s["address"] for s in hidden_servers)
-        console.print(
-            f"[yellow]Aviso:[/yellow] {len(hidden_servers)} servidor(es) ocultan la lista de jugadores "
-            f"([dim]{addresses}[/dim]): en ellos no se puede confirmar si alguien está conectado."
-        )
+    _print_hidden_sample_advice(hidden_servers)
 
 
 def _print_player(
@@ -802,6 +834,10 @@ def check(
         body.append("Muestra:   ")
         body.append("el servidor oculta la lista de jugadores", style="yellow")
     console.print(Panel(body, title=parsed.label or parsed.address, title_align="left", border_style="green"))
+    if not snapshot.sample_visible:
+        note = hidden_sample_note([{"address": parsed.address, "label": parsed.label}])
+        if note is not None:
+            console.print(f"[yellow]Aviso:[/yellow] {note}")
     if save:
         console.print(f"[green]Guardado[/green] en {s.db_path}")
 
@@ -1194,6 +1230,7 @@ def world(
                     },
                     "queries": [e.to_dict() for e in entries],
                     "hidden_sample_servers": hidden,
+                    "hidden_sample_note": hidden_sample_note(hidden),
                 }
                 typer.echo(jsonlib.dumps(payload, ensure_ascii=False, indent=2))
                 found_any = any(e.found for e in entries)
@@ -1207,10 +1244,6 @@ def world(
                 f"{summary.players_recorded} jugadores vistos · "
                 f"{summary.duration_seconds:.0f} s"
             )
-            if summary.sample_hidden:
-                console.print(
-                    f"[dim]{summary.sample_hidden} servidores ocultan la lista de jugadores.[/dim]"
-                )
             any_found = False
             for entry in entries:
                 for player in entry.players:
@@ -1219,6 +1252,12 @@ def world(
             not_found = [e.query for e in entries if not e.found]
             if not_found:
                 _print_not_found(not_found, partial=partial, hidden_servers=hidden)
+            elif summary.sample_hidden:
+                console.print(
+                    f"[dim]{summary.sample_hidden} servidores consultados ocultan la lista de "
+                    "jugadores (Hypixel, CubeCraft…): publican cuánta gente hay, pero no los "
+                    "nombres, así que ahí no se puede confirmar quién está.[/dim]"
+                )
             if not any_found:
                 console.print(
                     "[yellow]Ninguno de esos jugadores se ha visto en los servidores consultados.[/yellow]"
