@@ -21,6 +21,29 @@ import sys
 from mctracker.cli import app
 
 
+def _force_utf8() -> None:
+    """Fuerza UTF-8 en la consola del ejecutable (Windows suele usar cp1252/cp850).
+
+    Evita que los acentos y las barras del menú salgan como � en el cmd/PowerShell.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
+    if os.name == "nt":
+        try:
+            import ctypes
+
+            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+            kernel32.SetConsoleOutputCP(65001)
+            kernel32.SetConsoleCP(65001)
+        except Exception:  # noqa: BLE001 - si no hay consola (redirección) no pasa nada
+            pass
+
+
 def _pause(message: str) -> None:
     """Espera a que el usuario pulse Enter (evita que la consola se cierre sola)."""
     try:
@@ -45,6 +68,7 @@ def _run_menu() -> int:
 
 
 def main() -> None:
+    _force_utf8()
     frozen = getattr(sys, "frozen", False)
     if frozen and not sys.argv[1:]:
         code = _run_menu()

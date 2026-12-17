@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -130,8 +131,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     menu_out = (menu_proc.stdout or "") + (menu_proc.stderr or "")
     assert menu_proc.returncode == 0, f"el menú devolvió {menu_proc.returncode}: {menu_out[-800:]}"
-    for word in ("menú", "Inicializar", "Buscar jugador", "Salir"):
-        assert word in menu_out, f"falta {word!r} en el menú: {menu_out[:800]}"
+    # Comparación sin tildes (y aceptando U+FFFD) para no depender de la codificación de la consola.
+    norm = (
+        unicodedata.normalize("NFKD", menu_out).encode("ascii", "ignore").decode("ascii").lower()
+    )
+    for word in ("menu", "inicializar", "buscar jugador", "salir"):
+        assert word in norm, f"falta {word!r} en el menú: {menu_out[:800]}"
+    assert "\ufffd" not in menu_out, f"el menú tiene caracteres mal codificados: {menu_out[:400]}"
     print("OK menú interactivo (sin argumentos)")
 
     with tempfile.TemporaryDirectory(prefix="mctracker-smoke-", ignore_cleanup_errors=True) as tmp:
