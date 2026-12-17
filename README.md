@@ -1,17 +1,17 @@
 # mctracker — Encontrador de servidores y jugadores de Minecraft
 
-**Versión 0.7.0** · Python 3.11+ · SQLite · CLI + API/Web local
+**Versión 0.8.0** · Python 3.11+ · SQLite · CLI + API/Web local
 
-**Novedades en 0.7.0**: **busca en TODO el mundo** 🌍 — `mctracker world Bobycraft` descarga
-los catálogos públicos de servidores (hasta **100 000** servidores: `--limit 100000`), los
-consulta todos y te dice en cuáles está o ha estado ese jugador (`mctracker discover` solo
-guarda la lista mundial en `discovered.txt`; `mctracker sources` muestra los catálogos; el menú
-del ejecutable tiene la opción **10 Buscar en todo el mundo**). Escaneo masivo guardando en
-lotes, sin acaparar memoria, con 100 consultas a la vez. Se probaron antes: los **ejecutables
-de la Release** con nombres separados por guiones (`Mctracker-0.7.0-Windows.exe`…) y **menú
-interactivo dentro del ejecutable**, la **página web en GitHub Pages**
-(<https://isacrack.github.io/mctracker/>) con la **explicación fácil para alguien de 10 años**,
-la búsqueda de **varios jugadores a la vez** y las **Releases con ejecutables** (PyInstaller).
+**Novedades en 0.8.0**: **escáneres globales** 🌍, como el del vídeo de *slowstack*: además de
+los directorios, ahora se consultan las APIs públicas de los escáneres que barren **todo el
+espacio IPv4** (encuentran también servidores privados que no están en ninguna lista):
+**Cornbread** y **MineScan** (sin clave), **Slowstack** (`MCTRACKER_SLOWSTACK_KEY`),
+**BreakBlocks** (`MCTRACKER_BREAKBLOCKS_KEY`, opcional) y **MCScans** (~195 000 servidores).
+Nuevo grupo `--source scanners`, y **`--full`** para barrer tú mismo todo el espacio IPv4 público
+(`discover --full --limit 100000`). Las IPs numéricas de 32 bits que devuelven los escáneres se
+entienden y normalizan. Se probaron antes: `mctracker world` (hasta 100 000 servidores),
+`discover`/`sources`, los ejecutables con nombre `Mctracker-<versión>-<SO>` y el menú
+interactivo dentro del ejecutable, la página de GitHub Pages y las Releases con PyInstaller.
 
 🌐 **Página web (GitHub Pages)**: <https://isacrack.github.io/mctracker/> — incluye la explicación
 fácil para alguien de 10 años, guía paso a paso, comandos, API y FAQ.
@@ -115,7 +115,7 @@ y todo lo necesario dentro; no hace falta instalar nada más):
 | macOS (Intel) | `Mctracker-<versión>-MacIntel.zip` | Descomprimir, `chmod +x Mctracker-<versión>-MacIntel` y abrir (sin argumentos sale el menú) |
 
 Los nombres llevan las tres partes separadas por guiones: nombre, versión y sistema operativo
-(p. ej. `Mctracker-0.7.0-Windows.exe`, `Mctracker-0.7.0-Mac.zip`). Se construyen en Windows y macOS
+(p. ej. `Mctracker-0.8.0-Windows.exe`, `Mctracker-0.8.0-Mac.zip`). Se construyen en Windows y macOS
 de verdad con PyInstaller mediante `.github/workflows/release.yml` (Actions → **Publicar
 ejecutables (Release)** → *Run workflow*), que además prueba cada ejecutable con un servidor SLP
 falso antes de publicarlo.
@@ -141,7 +141,7 @@ ventana espera a que pulses Enter antes de cerrarse.
 El menú también está disponible en la CLI: `mctracker menu` (y respeta `--db`/`--servers`).
 
 > En macOS el ejecutable no está firmado: si Gatekeeper lo bloquea, clic derecho → **Abrir**, o
-> `xattr -dr com.apple.quarantine Mctracker-0.7.0-Mac`.
+> `xattr -dr com.apple.quarantine Mctracker-0.8.0-Mac`.
 >
 > Todos los comandos siguen funcionando escribiéndolos (mismos subcomandos y opciones que
 > `mctracker`). El archivo de datos se crea en el directorio donde lo lances (`data/mctracker.db` y
@@ -175,7 +175,7 @@ Si prefieres no instalar el paquete, todos los comandos funcionan igual con
 Comprobar que todo está bien:
 
 ```bash
-mctracker --version                  # mctracker 0.7.0
+mctracker --version                  # mctracker 0.8.0
 mctracker --help
 ```
 
@@ -296,6 +296,7 @@ mctracker world Bobycraft --source ccl       # solo un catálogo (mira `mctracke
 mctracker world Bobycraft --watch            # repite cada 2 min (modo vigilancia mundial)
 mctracker world Bobycraft --no-refresh       # reutiliza discovered.txt sin volver a descargar
 mctracker world Bobycraft --concurrency 200 --query-timeout 2   # más rápido / menos espera
+mctracker world Bobycraft --full --limit 100000   # + barrido de todo el espacio IPv4 público
 mctracker world Bobycraft --json             # salida JSON
 ```
 
@@ -312,6 +313,47 @@ Cómo funciona, paso a paso:
 3. **Buscar**: al terminar, `world` busca los nombres en la base de datos y te dice en qué
    servidores han estado (con barra de progreso y cuántos van online).
 
+#### Escáneres globales (estilo *slowstack*)
+
+Los directorios solo tienen los servidores que alguien ha apuntado. Los **escáneres globales**
+hacen otra cosa: barren todo el espacio IPv4 (puerto 25565 y otros) buscando servidores de
+Minecraft, así que encuentran **también servidores privados** que no aparecen en ninguna lista
+(es lo que hace *slowstack*, el proyecto del vídeo de Bobicraft). mctracker consulta sus APIs
+públicas de descubrimiento:
+
+| Fuente | Qué es | Id | Clave |
+| --- | --- | --- | --- |
+| Cornbread | Escáner IPv4 (masscan + SLP), API pública, servidores en puertos no habituales | `cornbread` | no |
+| MineScan | Escáner IPv4, API pública de muestra aleatoria | `minescan` | no |
+| Slowstack | Escáner IPv4 (el del vídeo), API REST paginada | `slowstack` | `MCTRACKER_SLOWSTACK_KEY` |
+| BreakBlocks | Minecraft Server Seeker v2, escáner + REST | `breakblocks` | `MCTRACKER_BREAKBLOCKS_KEY` (opcional) |
+| MCScans | Base de datos global (~195 000 servidores) | `mcscans` | no |
+
+```bash
+mctracker discover --source scanners            # solo escáneres globales
+mctracker discover --source scanners,ccl        # escáneres + directorios
+MCTRACKER_SLOWSTACK_KEY=tu_clave mctracker world Bobycraft   # incluye slowstack
+mctracker discover --full --limit 100000        # barrer tú mismo todo el espacio IPv4 público
+```
+
+**`--full` (barrido IPv4 propio)**: genera direcciones `ip:25565` para todo el espacio IPv4
+público (excluye LAN, loopback, multicast, rangos reservados: quedan ~3 691 626 497 IPs) y las
+añade a la lista mundial. Con `--limit 100000` coge las primeras 100 000; sin `--limit` serían
+~3 700 millones (avisa y no es práctico: el propio *slowstack* usa servidores dedicados con
+millones de paquetes SYN por segundo). Tú mismo puedes barrer un rango: `mctracker discover
+--range 20.0.0.0/16 --limit 65536`.
+
+> **Lo que dan las APIs**: las APIs públicas de los escáneres **no** entregan su base entera:
+> Cornbread y MineScan dan muestras aleatorias (cada llamada trae servidores distintos; con
+> `--limit` se piden las necesarias y se quitan repetidos), Slowstack y BreakBlocks páginas
+> (con clave) y MCScans su catálogo paginado. Por eso `discover --source scanners --limit 100000`
+> reúne todo lo que esas APIs permiten y `--full` permite ir más allá barriendo IPv4.
+>
+> **Privacidad y respeto**: los escáneres globales indexan servidores privados; mctracker solo
+> lee la información pública del *Server List Ping* (nombre, MOTD, versión, jugadores online,
+> muestra) y no entra a jugar ni intenta autenticarse. Usa `--concurrency` moderado (100 por
+> defecto) y no lances barridos IPv4 grandes contra redes ajenas.
+
 | Catálogo | Qué es | Id |
 | --- | --- | --- |
 | CCL Server Catalog | Agregado diario en GitHub de 7 directorios (~4 500 servidores) | `ccl` |
@@ -323,9 +365,10 @@ Cómo funciona, paso a paso:
 | cloudclient.gg | Lista de servidores | `cloudclient` |
 | msl.appahouse.com | MC Server List | `msl` |
 
-`--source` acepta `all` (todos, por defecto), un id o varios separados por comas. También puedes
-añadir tus propios ficheros (`--from-file mi_servers.txt`) o generar direcciones de un rango de
-IPs (`mctracker discover --range 20.0.0.0/16 --limit 65536`, solo IPv4 y con tope `--limit`).
+`--source` acepta `all` (todo, por defecto), `scanners` (solo escáneres globales), un id o
+varios separados por comas. También puedes añadir tus propios ficheros (`--from-file
+mi_servers.txt`), generar direcciones de un rango (`mctracker discover --range 20.0.0.0/16
+--limit 65536`) o barrer todo el espacio IPv4 (`mctracker discover --full --limit 100000`).
 
 > **Límites reales**: los catálogos públicos que existen hoy suman unos **pocos miles** de
 > servidores listados (no hay ninguna lista pública con "todos los servidores del mundo": nadie
@@ -524,6 +567,10 @@ que el paquete, así que un despiste se detecta al pasar los tests.)
   `discover` sigue con los demás y lo avisa en pantalla.
 - Si ya tienes `discovered.txt`, `mctracker world Nombre --no-refresh` no vuelve a descargar nada.
 - La lista mundial puede crecer con tus propios ficheros: `mctracker discover --from-file mi.txt`.
+- ¿Slowstack aparece como «omitida»? Necesita clave: `export MCTRACKER_SLOWSTACK_KEY=...` (y
+  `MCTRACKER_BREAKBLOCKS_KEY` para BreakBlocks). Sin clave se usan los demás.
+- ¿Quieres más servidores que los que dan las APIs? Añade `--full`: `mctracker world Nombre
+  --full --limit 100000` barre además todo el espacio IPv4 público.
 
 ## 8. Página web (GitHub Pages)
 
@@ -555,7 +602,7 @@ Cada versión se publica como **Release** con ejecutables autocontenidos:
 - **macOS (Intel)**: `Mctracker-<versión>-MacIntel.zip` (dentro va `Mctracker-<versión>-MacIntel`)
 
 Todas las partes van separadas con guiones y usan la versión del proyecto (`__version__`):
-`Mctracker-0.7.0-Windows.exe`, `Mctracker-0.7.0-Mac.zip`…
+`Mctracker-0.8.0-Windows.exe`, `Mctracker-0.8.0-Mac.zip`…
 
 **Menú interactivo**: al lanzar el ejecutable sin argumentos (doble clic) se abre un menú numerado
 dentro del propio ejecutable (`mctracker/menu.py`): Inicializar, Escanear, Vigilar, Buscar jugador,
@@ -581,11 +628,11 @@ cruzado):
 pip install -r requirements.txt pyinstaller
 python scripts/build_exe.py --check          # muestra el nombre del archivo que saldría
 python scripts/build_exe.py                  # crea dist/Mctracker-<versión>-Windows.exe o .zip
-python scripts/smoke_exe.py dist/Mctracker-0.7.0-Windows.exe   # prueba rápida (Linux/macOS/Windows)
+python scripts/smoke_exe.py dist/Mctracker-0.8.0-Windows.exe   # prueba rápida (Linux/macOS/Windows)
 ```
 
 Notas: el ejecutable se comporta igual que `mctracker` (en la ayuda siempre pone `mctracker` aunque
-el archivo se llame `Mctracker-0.7.0-Windows.exe`); `serve --reload` se ignora en modo ejecutable;
+el archivo se llame `Mctracker-0.8.0-Windows.exe`); `serve --reload` se ignora en modo ejecutable;
 la base de datos y `servers.txt` se crean en el directorio desde donde lo lances.
 
 ---
@@ -603,9 +650,11 @@ que cada 2 minutos se asoma a todos los parques de tu lista y apunta en una libr
 - 🔎 **`mctracker find Bobycraft`** = preguntarle al robot: «¿en qué parques has visto a Bobycraft
   y cuándo?». Te responde con los sitios, la primera vez, la última vez y si está ahí ahora mismo.
 - 👥 **`mctracker find Bobycraft, OtroJugador`** = preguntar por varios amigos de una vez.
-- 🌍 **`mctracker world Bobycraft`** = buscar a Bobycraft en **todos los parques del mundo** que
-  estén apuntados en los catálogos públicos (hasta 100 000): primero descarga la lista mundial
-  (`mctracker discover` → `discovered.txt`) y luego se asoma a cada uno.
+- 🌍 **`mctracker world Bobycraft`** = buscar a Bobycraft en **todos los parques del mundo** (hasta
+  100 000): primero descarga la lista mundial (`mctracker discover` → `discovered.txt`) de los
+  catálogos y de los **escáneres globales** (robots que recorren internet buscando parques, hasta
+  los privados de dos amigos) y luego se asoma a cada uno. Con `--full` además va llamando puerta
+  a puerta por las direcciones de internet.
 - 🌐 **`mctracker serve --port 8000`** = abrir una página web (en tu propio ordenador) con un buscador
   para no tener que escribir comandos.
 - 💾 **La libreta (SQLite)** = un archivo en tu ordenador. Nadie más lo ve: no se sube a internet ni

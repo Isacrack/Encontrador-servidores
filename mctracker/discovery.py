@@ -25,6 +25,7 @@ from .catalog import (
     CatalogSource,
     FetchStats,
     dedupe_entries,
+    iter_full_ipv4,
     iter_ip_range,
     resolve_source,
     source_ids_argument,
@@ -75,13 +76,17 @@ def download_catalog(
     range_port: int = 25565,
     from_files: list[Path] | None = None,
     progress: Callable[[str, FetchStats | None], None] | None = None,
+    full_ipv4: bool = False,
 ) -> DiscoveryReport:
     """Descarga las fuentes indicadas y devuelve las direcciones normalizadas.
 
-    :param sources: ``None``/``"all"`` para todos los catálogos, o ids/alias
-        separados por comas (``"ccl,minecraft-java-servers"``).
+    :param sources: ``None``/``"all"`` para todos los catálogos, ``"scanners"``
+        para los escáneres globales (cornbread, minescan, slowstack, breakblocks,
+        mcscans) o ids/alias separados por comas.
     :param limit: máximo de direcciones finales (``None`` = todas).
     :param ip_range: rango CIDR adicional del que generar ``ip:25565``.
+    :param full_ipv4: barrido de TODO el espacio IPv4 público (estilo slowstack;
+        con ``limit`` se queda en las primeras ``limit`` direcciones).
     :param from_files: ficheros con formato ``servers.txt`` que añadir.
     :param progress: callback ``(fuente, estadísticas)`` para mostrar avance.
     """
@@ -140,6 +145,20 @@ def download_catalog(
         try:
             remaining = None if limit is None else max(0, limit - len(collected))
             for entry in iter_ip_range(ip_range, port=range_port, limit=remaining):
+                collected.append(entry)
+                stats.fetched += 1
+                stats.valid += 1
+        except ValueError as exc:
+            stats.error = str(exc)
+        report.stats.append(stats)
+        if progress is not None:
+            progress(stats.source, stats)
+
+    if full_ipv4:
+        stats = FetchStats(source="barrido IPv4 completo (puerto 25565)")
+        try:
+            remaining = None if limit is None else max(0, limit - len(collected))
+            for entry in iter_full_ipv4(port=range_port, limit=remaining):
                 collected.append(entry)
                 stats.fetched += 1
                 stats.valid += 1

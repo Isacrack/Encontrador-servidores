@@ -618,7 +618,7 @@ def test_ejecutable_sin_argumentos_abre_el_menu(monkeypatch):
         return 0
 
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "argv", ["Mctracker-0.7.0-Windows.exe"])
+    monkeypatch.setattr(sys, "argv", ["Mctracker-0.8.0-Windows.exe"])
     monkeypatch.setattr(exe_entry, "_run_menu", fake_menu)
     monkeypatch.setattr(exe_entry, "_pause", lambda *_: None)
     with pytest.raises(SystemExit) as excinfo:
@@ -627,7 +627,7 @@ def test_ejecutable_sin_argumentos_abre_el_menu(monkeypatch):
     assert called["menu"] == 1
 
     # Con argumentos sí se comporta como la CLI (sin tocar el menú).
-    monkeypatch.setattr(sys, "argv", ["Mctracker-0.7.0-Windows.exe", "--version"])
+    monkeypatch.setattr(sys, "argv", ["Mctracker-0.8.0-Windows.exe", "--version"])
     seen: dict[str, object] = {}
 
     def fake_app(*, prog_name=None, **kwargs):

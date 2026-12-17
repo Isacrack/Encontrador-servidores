@@ -2,9 +2,9 @@ name: Publicar ejecutables (Release)
 
 # Crea una Release de GitHub con un ejecutable autocontenido para Windows y
 # para macOS. Los archivos se llaman Mctracker-<versión>-<sistema>:
-#   Mctracker-0.7.0-Windows.exe
-#   Mctracker-0.7.0-Mac.zip          (Mac con chip Apple / arm64)
-#   Mctracker-0.7.0-MacIntel.zip     (Mac con chip Intel / x64)
+#   Mctracker-0.8.0-Windows.exe
+#   Mctracker-0.8.0-Mac.zip          (Mac con chip Apple / arm64)
+#   Mctracker-0.8.0-MacIntel.zip     (Mac con chip Intel / x64)
 # Al abrirlos sin argumentos (doble clic) muestran un menú interactivo dentro
 # del propio ejecutable, sin necesidad de escribir comandos en la consola.
 #

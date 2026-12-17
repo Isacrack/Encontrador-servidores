@@ -14,6 +14,8 @@ from mctracker.catalog import (
     CatalogEntry,
     CatalogSource,
     dedupe_entries,
+    is_global_ipv4,
+    iter_full_ipv4,
     iter_ip_range,
     list_sources,
     normalize_host,
@@ -442,3 +444,176 @@ def test_cli_world_sin_jugador_devuelve_2(tmp_path: Path):
 def test_settings_expone_discovered_path(tmp_path: Path):
     settings = Settings(db_path=tmp_path / "m.db", servers_path=tmp_path / "sub" / "servers.txt")
     assert settings.discovered_path == tmp_path / "sub" / "discovered.txt"
+
+
+# --------------------------------------------------------------------------- #
+# Escáneres globales (estilo slowstack): IPs numéricas, muestreo aleatorio,
+# clave de API y barrido de todo el espacio IPv4
+# --------------------------------------------------------------------------- #
+def test_normalize_host_convierte_ip_entera_de_32_bits():
+    # Los escáneres globales dan la IP como entero (a veces con signo)
+    # 115.161.246.79 == 1939994191
+    assert normalize_host(1939994191) == ("115.161.246.79", 25565)
+    assert normalize_host(1939994191, 25570) == ("115.161.246.79", 25570)
+    # entero con signo (int32 negativo): 0x80000000 -> 128.0.0.0 (rango público)
+    assert normalize_host(-2147483648) == ("128.0.0.0", 25565)
+    # rangos privados siguen descartándose aunque vengan como entero
+    assert normalize_host(2130706433) is None  # 127.0.0.1
+
+
+def test_fuente_aleatoria_recolecta_hasta_el_limit_sin_repetir(monkeypatch):
+    """Cornbread/MineScan devuelven una muestra distinta en cada llamada."""
+    source = resolve_source("cornbread")
+    calls = {"n": 0}
+
+    def fake_fetch(url: str, timeout: float = 0, **_: Any) -> HttpResult:
+        calls["n"] += 1
+        base = 167772160  # 10.x.x.x privada: se descarta
+        # IPs públicas: 1.0.0.(n) y repetimos una para probar el deduplicado
+        # 3 IPs públicas nuevas por llamada + una privada que se descarta
+        items = [
+            {"ip": 1 * (1 << 24) + calls["n"] * 10 + k, "port": 25565, "description": f"S{calls['n']}-{k}"}
+            for k in range(3)
+        ] + [{"ip": base, "port": 25565, "description": "privada"}]
+        return _json_result(url, {"data": items})
+
+    entries, stats = source.collect(limit=5, fetch_fn=fake_fetch, sleep=lambda *_: None)
+    assert len(entries) == 5
+    assert stats.valid == 5
+    assert calls["n"] == 2  # 3 nuevas por llamada: hacen falta 2 para llegar a 5
+    assert [e.address for e in entries] == [
+        "1.0.0.10:25565", "1.0.0.11:25565", "1.0.0.12:25565", "1.0.0.20:25565", "1.0.0.21:25565"
+    ]
+
+
+def test_fuente_slowstack_sin_clave_se_onmite_con_aviso(monkeypatch):
+    monkeypatch.delenv("MCTRACKER_SLOWSTACK_KEY", raising=False)
+    source = resolve_source("slowstack")
+    entries, stats = source.collect()
+    assert entries == []
+    assert stats.skipped is True
+    assert "MCTRACKER_SLOWSTACK_KEY" in stats.note
+
+
+def test_fuente_slowstack_con_clave_usa_authorization(monkeypatch):
+    monkeypatch.setenv("MCTRACKER_SLOWSTACK_KEY", "secreto123")
+    source = resolve_source("slowstack")
+    seen: dict[str, Any] = {}
+
+    def fake_fetch(url: str, timeout: float = 0, headers=None, **_: Any) -> HttpResult:
+        seen["headers"] = headers
+        return _json_result(url, {"data": [{"ipAddress": 1 * (1 << 24) + 7, "port": 25565}], "meta": {"hasMore": False}})
+
+    entries, stats = source.collect(limit=1, fetch_fn=fake_fetch, sleep=lambda *_: None)
+    assert stats.skipped is False and stats.error is None
+    assert seen["headers"] == {"Authorization": "Bearer secreto123"}
+    assert [e.address for e in entries] == ["1.0.0.7:25565"]
+
+
+def test_fuente_con_mas_paginas_sigue_mientras_more_diga_que_hay():
+    source = resolve_source("slowstack")
+    monkeypatch_env = {"MCTRACKER_SLOWSTACK_KEY": "k"}
+    import os
+
+    old = os.environ.get("MCTRACKER_SLOWSTACK_KEY")
+    os.environ["MCTRACKER_SLOWSTACK_KEY"] = "k"
+    try:
+        state = {"page": 0}
+
+        def fake_fetch(url: str, timeout: float = 0, **_: Any) -> HttpResult:
+            state["page"] += 1
+            n = state["page"]
+            ip = 1 * (1 << 24) + n
+            return _json_result(url, {"data": [{"ipAddress": ip, "port": 25565}], "meta": {"hasMore": n < 3}})
+
+        entries, stats = source.collect(limit=10, fetch_fn=fake_fetch, sleep=lambda *_: None)
+    finally:
+        if old is None:
+            os.environ.pop("MCTRACKER_SLOWSTACK_KEY", None)
+        else:
+            os.environ["MCTRACKER_SLOWSTACK_KEY"] = old
+    assert [e.host for e in entries] == ["1.0.0.1", "1.0.0.2", "1.0.0.3"]
+    assert stats.pages == 3
+    _ = monkeypatch_env
+
+
+def test_grupo_scanners_y_alias_de_escaneres():
+    scanners = source_ids_argument("scanners")
+    assert scanners == ["cornbread", "minescan", "slowstack", "breakblocks", "mcscans"]
+    todos = source_ids_argument("all")
+    assert scanners[0] in todos and "msl" in todos
+    assert resolve_source("minescan.xyz").id == "minescan"
+    assert resolve_source("breakblocks.com").id == "breakblocks"
+
+
+def test_barrido_ipv4_completo_excluye_redes_privadas_y_respeta_limit():
+    import ipaddress
+
+    assert is_global_ipv4(ipaddress.IPv4Address("1.0.0.1")) is True
+    assert is_global_ipv4(ipaddress.IPv4Address("192.168.1.1")) is False
+    assert is_global_ipv4(ipaddress.IPv4Address("127.0.0.1")) is False
+    assert is_global_ipv4(ipaddress.IPv4Address("224.0.0.1")) is False
+
+    first5 = list(iter_full_ipv4(limit=5))
+    assert [e.address for e in first5] == [
+        "1.0.0.0:25565",
+        "1.0.0.1:25565",
+        "1.0.0.2:25565",
+        "1.0.0.3:25565",
+        "1.0.0.4:25565",
+    ]
+    # Al entrar en 10.0.0.0/8 (privada) la salta y sigue en 11.0.0.0
+    after_private = list(iter_full_ipv4(limit=2, first=10 * (1 << 24)))
+    assert [e.host for e in after_private] == ["11.0.0.0", "11.0.0.1"]
+    # Con puerto personalizado
+    assert list(iter_full_ipv4(limit=1, port=25570))[0].port == 25570
+
+
+def test_download_catalog_combina_escaneres_globales_simulados(tmp_path: Path, monkeypatch):
+    """discover con --source scanners usa las APIs de los escáneres (simuladas)."""
+    from mctracker import catalog as catalog_mod
+
+    def fake_fetch(url: str, timeout: float = 0, **_: Any) -> HttpResult:
+        if "cornbread2100" in url:
+            return _json_result(url, {"data": [{"ip": 1 * (1 << 24) + 5, "port": 25565}]})
+        if "minescan.xyz" in url:
+            return _json_result(url, {"servers": [{"serverip": "play.minescan.test", "port": 25570}]})
+        if "breakblocks" in url:
+            return _json_result(url, {"results": [{"ip": "play.bb.test", "port": 25565}]})
+        if "mcscans" in url:
+            return _json_result(url, {"servers": [{"hostname": "play.mcscans.test", "port": 25565}], "totalPages": 1})
+        return _json_result(url, {"data": [], "meta": {"hasMore": False}})
+
+    monkeypatch.setattr(catalog_mod, "fetch", fake_fetch)
+    report = discovery.download_catalog("cornbread,minescan,breakblocks,mcscans")
+    addrs = [e.address for e in report.entries]
+    assert "1.0.0.5:25565" in addrs
+    assert "play.minescan.test:25570" in addrs
+    assert "play.bb.test:25565" in addrs
+    assert "play.mcscans.test:25565" in addrs
+    # slowstack sin clave queda omitida (no es un error)
+    report2 = discovery.download_catalog("slowstack")
+    skipped = [s for s in report2.stats if s.skipped]
+    assert len(skipped) == 1 and report2.entries == [] and report2.errors == []
+
+
+def test_cli_discover_full_genera_ipv4_publicas(tmp_path: Path):
+    db = tmp_path / "m.db"
+    servers = tmp_path / "servers.txt"
+    r = runner.invoke(
+        app,
+        [
+            "--db", str(db),
+            "--servers", str(servers),
+            "discover",
+            "--source", "ccl",
+            "--full",
+            "--limit", "4",
+            "--json",
+        ],
+    )
+    assert r.exit_code == 0, r.output
+    out = (tmp_path / "discovered.txt").read_text(encoding="utf-8")
+    assert "1.0.0.0:25565" in out and "1.0.0.3:25565" in out
+    payload = json.loads(r.output[r.output.index("{") :])
+    assert payload["total"] == 4
