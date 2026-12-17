@@ -828,8 +828,21 @@ def serve(
         err_console.print("[red]Falta uvicorn:[/red] pip install -r requirements.txt")
         raise typer.Exit(code=1) from exc
 
+    import sys
+
+    frozen = bool(getattr(sys, "frozen", False))
+    if frozen and reload:
+        # En el ejecutable de un solo archivo no hay código fuente que recargar.
+        console.print("[yellow]--reload se ignora en el ejecutable autocontenido.[/yellow]")
+        reload = False
+
     console.print(
         f"[green]Web/API en[/green] http://{host}:{port}  [dim](Ctrl+C para parar)[/dim]"
         + ("  · escáner en segundo plano activo" if with_scan else "")
     )
-    uvicorn.run("mctracker.web.app:app", host=host, port=port, reload=reload, log_level="info")
+    if frozen:
+        from .web.app import app as web_app
+
+        uvicorn.run(web_app, host=host, port=port, log_level="info")
+    else:
+        uvicorn.run("mctracker.web.app:app", host=host, port=port, reload=reload, log_level="info")

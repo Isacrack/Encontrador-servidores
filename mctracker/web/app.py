@@ -26,7 +26,19 @@ from ..normalize import split_player_queries
 from ..scanner import CycleSummary, scan_forever
 from ..servers_file import ServersFileError
 
-STATIC_DIR = Path(__file__).parent / "static"
+def _static_dir() -> Path:
+    """Carpeta de la interfaz web (también funciona en el ejecutable de PyInstaller)."""
+    import sys
+
+    bundle_dir = getattr(sys, "_MEIPASS", None)
+    if bundle_dir:
+        bundled = Path(bundle_dir) / "mctracker" / "web" / "static"
+        if bundled.is_dir():
+            return bundled
+    return Path(__file__).parent / "static"
+
+
+STATIC_DIR = _static_dir()
 INDEX_FILE = STATIC_DIR / "index.html"
 
 
